@@ -194,9 +194,49 @@ describe('readBarcode: scanner terminator and raw text', () => {
     expect(reading.gtin14).toBe('00036000291452');
   });
 
-  it('trims nothing except trailing CR/LF', () => {
-    expect(readBarcode(' 036000291452')).toMatchObject({ syntax: 'unknown', gtin14: null });
-    expect(readBarcode('036000291452 ')).toMatchObject({ syntax: 'unknown', gtin14: null });
+  it('ignores leading and trailing spaces and tabs when classifying, and keeps raw as received', () => {
+    const reading = readBarcode(' 036000291452 ');
+
+    expect(reading).toMatchObject({
+      raw: ' 036000291452 ',
+      syntax: 'upc_a',
+      scope: 'global',
+      gtin14: '00036000291452',
+      check_digit_valid: true,
+      parse_status: 'parsed',
+    });
+    const messy = '\t036000291452\t \r\n';
+    expect(readBarcode(messy)).toMatchObject({ raw: messy, syntax: 'upc_a' });
+  });
+
+  it('reads a GTIN-14 typed with surrounding spaces', () => {
+    expect(readBarcode('  00036000291452 ')).toMatchObject({
+      raw: '  00036000291452 ',
+      syntax: 'gtin_14',
+      gtin14: '00036000291452',
+    });
+  });
+
+  it('still parses a GS1 element string that has a trailing space', () => {
+    const clean = '0100036000291452' + '17270630';
+    const spaced = readBarcode(clean + ' ');
+
+    expect(spaced).toEqual({ ...readBarcode(clean), raw: clean + ' ' });
+    expect(spaced).toMatchObject({ syntax: 'gs1_element_string', parse_status: 'parsed' });
+  });
+
+  it('does not ignore spaces inside the scan, or other whitespace around it', () => {
+    expect(readBarcode('03600 0291452')).toMatchObject({ syntax: 'unknown', gtin14: null });
+    expect(readBarcode('\n036000291452')).toMatchObject({ syntax: 'unknown', gtin14: null });
+    expect(readBarcode('\u00a0036000291452')).toMatchObject({ syntax: 'unknown', gtin14: null });
+  });
+
+  it('marks a scan of only spaces as invalid, like an empty one', () => {
+    expect(readBarcode('   ')).toMatchObject({
+      raw: '   ',
+      syntax: 'unknown',
+      parse_status: 'invalid',
+    });
   });
 });
 
@@ -237,7 +277,14 @@ describe('readBarcode: everything else', () => {
     expect(readBarcode('ftp://example.com')).toMatchObject({ syntax: 'unknown' });
     expect(readBarcode('javascript:alert(1)')).toMatchObject({ syntax: 'unknown' });
     expect(readBarcode('https://')).toMatchObject({ syntax: 'unknown' });
-    expect(readBarcode(' https://example.com')).toMatchObject({ syntax: 'unknown' });
+    expect(readBarcode('https://example.com/a b')).toMatchObject({ syntax: 'unknown' });
+  });
+
+  it('reads a URL with spaces around it as a url, with raw unchanged', () => {
+    expect(readBarcode(' https://example.com ')).toMatchObject({
+      raw: ' https://example.com ',
+      syntax: 'url',
+    });
   });
 
   it('marks an empty scan as unknown and invalid', () => {

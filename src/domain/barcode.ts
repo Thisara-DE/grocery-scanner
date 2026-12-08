@@ -94,7 +94,7 @@ export function expandUpcE(upcE: string): string {
 export function readBarcode(raw: string, options?: ReadOptions): BarcodeReading {
   if (raw.length > MAX_SCAN_LENGTH) return unrecognised(raw, 'invalid');
 
-  const scan = withoutTrailingLineBreaks(raw);
+  const scan = withoutSurroundingBlanks(raw);
   if (scan === '') return unrecognised(raw, 'invalid');
 
   // A non-GS1 identifier (]E0 on an EAN-13, ]Q1 on a plain QR ...) is dropped for classifying
@@ -124,11 +124,18 @@ export function readBarcode(raw: string, options?: ReadOptions): BarcodeReading 
   return unrecognised(raw, 'unparsed');
 }
 
-// Scanners usually end each scan with Enter. Only that terminator is dropped, nothing else.
-function withoutTrailingLineBreaks(raw: string): string {
+// Only for classifying, never for what is stored: `raw` keeps every character. Scanners end a scan
+// with Enter (CR/LF), and a typed or pasted code often has a space on either side; neither must
+// turn a good code into "unknown". Only spaces and tabs at the start, and spaces, tabs and CR/LF at
+// the end, are ignored: anything inside the scan, or any other character, is left alone.
+function withoutSurroundingBlanks(raw: string): string {
+  const isBlank = (character: string | undefined) => character === ' ' || character === '\t';
+  let start = 0;
+  while (start < raw.length && isBlank(raw[start])) start++;
   let end = raw.length;
-  while (end > 0 && (raw[end - 1] === '\r' || raw[end - 1] === '\n')) end--;
-  return raw.slice(0, end);
+  while (end > start && (isBlank(raw[end - 1]) || raw[end - 1] === '\r' || raw[end - 1] === '\n'))
+    end--;
+  return raw.slice(start, end);
 }
 
 function isHttpUrl(text: string): boolean {
