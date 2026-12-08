@@ -1,11 +1,11 @@
-import { mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rename, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { applyCommand } from '../domain/apply';
 import { emptyState, type OperationRecord } from '../domain/records';
 import { addCommand, NOW, uuid } from '../domain/test-helpers';
-import { FileStore } from './file-store';
+import { FileStore, JournalChangedError } from './file-store';
 import { PantryService } from './service';
 import { StoreCorruptError } from './store';
 
@@ -227,6 +227,175 @@ describe('FileStore.commit', () => {
 
       expect(await readFile(file, 'utf8')).toBe(before);
     });
+  });
+});
+
+describe('FileStore.commit when the write fails', () => {
+  it('throws the original error, leaves the earlier file intact and removes the temp file', async () => {
+    const one = journalOf(1);
+    await new FileStore(file).commit(one.operations[0] as OperationRecord, one);
+    const before = await readFile(file, 'utf8');
+    const store = new FileStore(file, {
+      // Writes half of the text and then fails, as a full disk or a failed fsync would.
+      writeTemp: async (tempPath, text) => {
+        await writeFile(tempPath, text.slice(0, 10), 'utf8');
+        throw errno('ENOSPC');
+      },
+    });
+    await store.load();
+    const two = journalOf(2);
+
+    await expect(store.commit(two.operations[1] as OperationRecord, two)).rejects.toMatchObject({
+      code: 'ENOSPC',
+    });
+
+    expect(await readFile(file, 'utf8')).toBe(before);
+    expect(await readdir(folder)).toEqual(['pantry.json']);
+  });
+
+  it('throws the original error even when removing the temp file fails too', async () => {
+    const store = new FileStore(file, {
+      writeTemp: async () => {
+        throw errno('ENOSPC');
+      },
+      remove: async () => {
+        throw errno('EPERM');
+      },
+    });
+    const next = journalOf(1);
+
+    await expect(store.commit(next.operations[0] as OperationRecord, next)).rejects.toMatchObject({
+      code: 'ENOSPC',
+    });
+  });
+});
+
+describe('FileStore when the file is changed by someone else', () => {
+  async function loadedStoreWithOneOperation() {
+    const one = journalOf(1);
+    await new FileStore(file).commit(one.operations[0] as OperationRecord, one);
+    const store = new FileStore(file);
+    await store.load();
+    return store;
+  }
+
+  const second = () => {
+    const two = journalOf(2);
+    return { operation: two.operations[1] as OperationRecord, state: two };
+  };
+
+  it('refuses to commit, writes nothing and says what to do', async () => {
+    const store = await loadedStoreWithOneOperation();
+    const elsewhere = `${JSON.stringify({ version: 1, operations: journalOf(3).operations })}\n`;
+    await writeFile(file, elsewhere, 'utf8');
+    const { operation, state } = second();
+
+    const error = await store.commit(operation, state).catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(JournalChangedError);
+    expect((error as Error).message).toBe(
+      'The pantry file was changed outside this app. Restart the app to load the latest version.',
+    );
+    expect(await readFile(file, 'utf8')).toBe(elsewhere);
+    expect(await readdir(folder)).toEqual(['pantry.json']);
+  });
+
+  it('notices a file of the same size that was saved at another time', async () => {
+    const store = await loadedStoreWithOneOperation();
+    const sameBytes = await readFile(file);
+    await writeFile(file, sameBytes);
+    await utimes(file, new Date('2020-01-01T00:00:00Z'), new Date('2020-01-01T00:00:00Z'));
+    const { operation, state } = second();
+
+    await expect(store.commit(operation, state)).rejects.toBeInstanceOf(JournalChangedError);
+  });
+
+  it('notices a file that was deleted after it was loaded', async () => {
+    const store = await loadedStoreWithOneOperation();
+    await rm(file);
+    const { operation, state } = second();
+
+    await expect(store.commit(operation, state)).rejects.toBeInstanceOf(JournalChangedError);
+    expect(await readdir(folder)).toEqual([]);
+  });
+
+  it('notices a file that appeared after the store found none', async () => {
+    const store = new FileStore(file);
+    await store.load();
+    await writeFile(file, `${JSON.stringify({ version: 1, operations: [] })}\n`, 'utf8');
+    const one = journalOf(1);
+
+    await expect(store.commit(one.operations[0] as OperationRecord, one)).rejects.toBeInstanceOf(
+      JournalChangedError,
+    );
+  });
+
+  it('keeps working after its own commit, however many follow', async () => {
+    const store = new FileStore(file);
+    await store.load();
+    for (let count = 1; count <= 3; count += 1) {
+      const next = journalOf(count);
+      await store.commit(next.operations[count - 1] as OperationRecord, next);
+    }
+
+    expect(await store.load()).toEqual(journalOf(3).operations);
+  });
+
+  it('does not check a store that has not loaded or committed anything yet', async () => {
+    // The demo seed writes a fresh file this way, replacing whatever was there.
+    const one = journalOf(1);
+    await writeFile(file, `${JSON.stringify({ version: 1, operations: [] })}\n`, 'utf8');
+
+    await new FileStore(file).commit(one.operations[0] as OperationRecord, one);
+
+    expect(await new FileStore(file).load()).toEqual(one.operations);
+  });
+
+  it('stops a running service from overwriting it, and the service state does not move', async () => {
+    const service = new PantryService(new FileStore(file), () => new Date(NOW), 'UTC');
+    await service.init();
+    await service.execute(addCommand(1));
+    const elsewhere = `${JSON.stringify({ version: 1, operations: journalOf(2).operations })}\n`;
+    await writeFile(file, elsewhere, 'utf8');
+
+    await expect(service.execute(addCommand(3))).rejects.toBeInstanceOf(JournalChangedError);
+
+    expect(service.snapshot().revision).toBe(1);
+    expect(await readFile(file, 'utf8')).toBe(elsewhere);
+  });
+});
+
+describe('FileStore.load and temp files left by an earlier crash', () => {
+  it("deletes this store's own stale temp files and leaves everything else alone", async () => {
+    const stale = ['pantry.json.0123456789ab.tmp', 'pantry.json.ABCDEF.tmp'.toLowerCase()];
+    const keep = [
+      'other.json.0123456789ab.tmp',
+      'pantry.json.bak',
+      'pantry.json.nothex.tmp',
+      'pantry.json.0123456789ab.tmp.old',
+      'notes.txt',
+    ];
+    for (const name of [...stale, ...keep]) await writeFile(path.join(folder, name), 'x', 'utf8');
+
+    await new FileStore(file).load();
+
+    expect((await readdir(folder)).sort()).toEqual([...keep].sort());
+  });
+
+  it('also cleans up when the data file itself exists', async () => {
+    const one = journalOf(1);
+    await new FileStore(file).commit(one.operations[0] as OperationRecord, one);
+    await writeFile(path.join(folder, 'pantry.json.ffffffffffff.tmp'), 'half', 'utf8');
+
+    expect(await new FileStore(file).load()).toEqual(one.operations);
+
+    expect(await readdir(folder)).toEqual(['pantry.json']);
+  });
+
+  it('does not mind that the folder does not exist yet', async () => {
+    const nested = path.join(folder, 'not-yet', 'pantry.json');
+
+    expect(await new FileStore(nested).load()).toEqual([]);
   });
 });
 

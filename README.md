@@ -104,6 +104,13 @@ copy back in place of the file.
 
 If the file is damaged, the server refuses to start and leaves the file as it is.
 
+**Run one server, on one computer, at a time.** The data file syncs through Dropbox; a second copy
+writing it at the same time would be refused. The server remembers how the file looked when it last
+read or saved it. If something else has changed it since (another computer's copy arriving through
+Dropbox, a restored backup, a second server), the next save is refused with "The pantry file was
+changed outside this app. Restart the app to load the latest version." Nothing is overwritten:
+stop the server, start it again, and it loads the file as it is now.
+
 ## Not built yet
 
 These are planned for later and are not in this version:

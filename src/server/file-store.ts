@@ -3,9 +3,15 @@
 // A save writes a temp file next to the real one and then renames it over it. A rename replaces
 // the whole file in one step, so a crash or a full disk can leave an old file or a new file but
 // never half of each.
+//
+// The server reads the file once, when it starts, and every save rewrites the whole file from what
+// it holds in memory. If another program changes the file meanwhile (Dropbox bringing in a copy
+// from a second computer, a restored backup, a second server), that save would silently throw the
+// other changes away. So the store remembers the file's size and modified time, and refuses to
+// save when they are not what it left.
 
 import { randomBytes } from 'node:crypto';
-import { mkdir, open, readFile, rename, rm } from 'node:fs/promises';
+import { mkdir, open, readdir, readFile, rename, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
 import type { OperationRecord, PantryState } from '../domain/records';
@@ -34,7 +40,27 @@ const RETRY_PAUSES_MS = [50, 100, 200, 400, 800];
 export interface FileStoreOptions {
   rename?: (from: string, to: string) => Promise<void>;
   sleep?: (milliseconds: number) => Promise<void>;
+  /** Writes the text to the temp file and flushes it to disk. */
+  writeTemp?: (tempPath: string, text: string) => Promise<void>;
+  /** Deletes a leftover temp file. */
+  remove?: (tempPath: string) => Promise<void>;
 }
+
+/** The pantry file is not the one this app last saw: something else wrote to it. */
+export class JournalChangedError extends Error {
+  constructor() {
+    super(
+      'The pantry file was changed outside this app. Restart the app to load the latest version.',
+    );
+    this.name = 'JournalChangedError';
+  }
+}
+
+/** What the file looked like: its size and modified time, or "absent" when there was no file. */
+type FileStamp = { size: number; mtimeMs: number } | 'absent';
+
+const sameStamp = (a: FileStamp, b: FileStamp): boolean =>
+  a === 'absent' || b === 'absent' ? a === b : a.size === b.size && a.mtimeMs === b.mtimeMs;
 
 function errorCode(error: unknown): string | undefined {
   return typeof error === 'object' && error !== null && 'code' in error
@@ -42,9 +68,17 @@ function errorCode(error: unknown): string | undefined {
     : undefined;
 }
 
+function escapeForRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, (character) => `\\${character}`);
+}
+
 export class FileStore implements PantryStore {
   private readonly renameFile: (from: string, to: string) => Promise<void>;
   private readonly sleep: (milliseconds: number) => Promise<void>;
+  private readonly writeTemp: (tempPath: string, text: string) => Promise<void>;
+  private readonly removeTemp: (tempPath: string) => Promise<void>;
+  /** The file as this store last saw it. Undefined until the first load or save. */
+  private lastSeen: FileStamp | undefined;
 
   constructor(
     private readonly filePath: string,
@@ -54,15 +88,25 @@ export class FileStore implements PantryStore {
     this.sleep =
       options.sleep ??
       ((milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds)));
+    this.writeTemp = options.writeTemp ?? writeAndFlush;
+    this.removeTemp = options.remove ?? ((tempPath) => rm(tempPath, { force: true }));
   }
 
   async load(): Promise<OperationRecord[]> {
+    await this.removeStaleTempFiles();
+    // Looked at before reading: if the file changes in between, the next save is refused, which
+    // is the safe way round.
+    const stamp = await this.stamp();
+
     let text: string;
     try {
       text = await readFile(this.filePath, 'utf8');
     } catch (error) {
       // No file yet is a new household, not a problem. Any other read error is passed on.
-      if (errorCode(error) === 'ENOENT') return [];
+      if (errorCode(error) === 'ENOENT') {
+        this.lastSeen = stamp;
+        return [];
+      }
       throw error;
     }
 
@@ -80,23 +124,60 @@ export class FileStore implements PantryStore {
         { cause: parsed.error },
       );
     }
+    this.lastSeen = stamp;
     return parsed.data.operations;
   }
 
   async commit(_operation: OperationRecord, next: PantryState): Promise<void> {
+    // A store that has not loaded or saved anything has nothing to compare with (the demo seed
+    // writes a fresh file this way). The server always loads first.
+    if (this.lastSeen !== undefined && !sameStamp(this.lastSeen, await this.stamp())) {
+      throw new JournalChangedError();
+    }
+
     const text = `${JSON.stringify({ version: 1, operations: next.operations }, null, 2)}\n`;
     await mkdir(path.dirname(this.filePath), { recursive: true });
 
     // A random name, so two writers can never share a temp file.
     const tempPath = `${this.filePath}.${randomBytes(6).toString('hex')}.tmp`;
     try {
-      await writeAndFlush(tempPath, text);
+      await this.writeTemp(tempPath, text);
       await this.renameWithRetry(tempPath);
     } catch (error) {
-      // Do not leave the temp file behind. The real file was not touched.
-      await rm(tempPath, { force: true });
+      // Do not leave the temp file behind. The real file was not touched. If cleaning up fails
+      // too, that must not hide the error that matters, so it is ignored.
+      await this.removeTemp(tempPath).catch(() => {});
       throw error;
     }
+    this.lastSeen = await this.stamp();
+  }
+
+  private async stamp(): Promise<FileStamp> {
+    try {
+      const { size, mtimeMs } = await stat(this.filePath);
+      return { size, mtimeMs };
+    } catch (error) {
+      if (errorCode(error) === 'ENOENT') return 'absent';
+      throw error;
+    }
+  }
+
+  /** Deletes temp files that an earlier crash left next to the data file. Best effort. */
+  private async removeStaleTempFiles(): Promise<void> {
+    const folder = path.dirname(this.filePath);
+    let names: string[];
+    try {
+      names = await readdir(folder);
+    } catch {
+      return; // No folder yet: nothing to clean.
+    }
+    // Only this store's own pattern, <file>.<hex>.tmp; every other file is left alone.
+    const own = new RegExp(`^${escapeForRegExp(path.basename(this.filePath))}\\.[0-9a-f]+\\.tmp$`);
+    await Promise.all(
+      names
+        .filter((name) => own.test(name))
+        .map((name) => this.removeTemp(path.join(folder, name)).catch(() => {})),
+    );
   }
 
   private async renameWithRetry(tempPath: string): Promise<void> {
@@ -119,7 +200,11 @@ async function writeAndFlush(filePath: string, text: string): Promise<void> {
   try {
     await handle.writeFile(text, 'utf8');
     await handle.sync();
-  } finally {
-    await handle.close();
+  } catch (error) {
+    // Close without letting a second failure replace the one that matters.
+    await handle.close().catch(() => {});
+    throw error;
   }
+  // After a good write, a failing close is a real problem, so it is reported.
+  await handle.close();
 }

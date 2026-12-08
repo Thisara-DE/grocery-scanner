@@ -9,6 +9,7 @@ import type { ProductRecord } from '../domain/records';
 import { addCommand, consumeCommand, NOW, stk, undoCommand, uuid } from '../domain/test-helpers';
 import { buildApp } from './app';
 import { devAuthenticator, type Authenticator } from './auth';
+import { JournalChangedError } from './file-store';
 import { notAttemptedLookup, type LookupResult, type ProductLookup } from './lookup';
 import { PantryService, type PantrySnapshot } from './service';
 import { MemoryStore } from './store';
@@ -401,6 +402,25 @@ describe('POST /api/operations', () => {
     expect(response.body).not.toContain('secret-path');
     // The cause is kept for whoever runs the server.
     expect(lines.join('')).toContain('secret-path');
+  });
+
+  it('is a 503 store_unavailable, logged with its reason, when the pantry file was changed elsewhere', async () => {
+    class ChangedStore extends MemoryStore {
+      override commit(): Promise<void> {
+        return Promise.reject(new JournalChangedError());
+      }
+    }
+    const lines: string[] = [];
+    const { app } = await startApp({
+      store: new ChangedStore(),
+      logger: { level: 'error', stream: { write: (line: string) => lines.push(line) } },
+    });
+
+    const response = await post(app, '/api/operations', addCommand(1));
+
+    expect(response.statusCode).toBe(503);
+    expect(response.json().error.code).toBe('store_unavailable');
+    expect(lines.join('')).toContain('changed outside this app');
   });
 
   it('returns a scan byte for byte', async () => {
