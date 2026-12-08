@@ -458,14 +458,23 @@ describe('serving the web app', () => {
   const ASSET = 'console.log("fixture");';
   let webRoot: string;
 
+  // Text that must never reach a response. One file sits beside the web folder (outside it), one
+  // is a dotfile inside it.
+  const OUTSIDE_MARKER = 'MARKER-outside-the-web-folder-7f3a';
+  const DOTFILE_MARKER = 'MARKER-dotfile-in-the-web-folder-9c1e';
+  let parent: string;
+
   beforeAll(() => {
-    webRoot = mkdtempSync(path.join(tmpdir(), 'pantry-web-'));
-    mkdirSync(path.join(webRoot, 'assets'));
+    parent = mkdtempSync(path.join(tmpdir(), 'pantry-web-'));
+    webRoot = path.join(parent, 'web');
+    mkdirSync(path.join(webRoot, 'assets'), { recursive: true });
+    writeFileSync(path.join(parent, 'secret.txt'), OUTSIDE_MARKER);
+    writeFileSync(path.join(webRoot, '.env'), DOTFILE_MARKER);
     writeFileSync(path.join(webRoot, 'index.html'), HTML);
     writeFileSync(path.join(webRoot, 'sw.js'), '// service worker');
     writeFileSync(path.join(webRoot, 'assets', 'app-abc123.js'), ASSET);
   });
-  afterAll(() => rmSync(webRoot, { recursive: true, force: true }));
+  afterAll(() => rmSync(parent, { recursive: true, force: true }));
 
   it.each(['/', '/add', '/stock/stk_123', '/index.html'])(
     'sends the page for %s to a signed-out visitor, never cached',
@@ -517,13 +526,29 @@ describe('serving the web app', () => {
     expect(response.json()).toEqual({ error: { code: 'not_found', message: expect.any(String) } });
   });
 
-  it('does not serve a file from outside the web folder', async () => {
-    const { app } = await startApp({ authenticator: signedOut, webRoot });
+  // Both signed out and signed in, and with every spelling of "go up a folder" (including the
+  // backslash, which Windows treats as a separator).
+  describe.each([
+    ['signed out', signedOut],
+    ['signed in', devAuthenticator(ALLOWED)],
+  ])('a visitor who is %s', (_who, authenticator) => {
+    it.each([
+      '/..%2fsecret.txt',
+      '/%2e%2e/secret.txt',
+      '/..%5csecret.txt',
+      '/assets/..%2f..%2fsecret.txt',
+      '/assets/..%5c..%5csecret.txt',
+      '/../secret.txt',
+      '/.env',
+      '/assets/.env',
+    ])('never gets a file from outside the web folder, or a dotfile, at %s', async (url) => {
+      const { app } = await startApp({ authenticator, webRoot });
 
-    const response = await app.inject({ method: 'GET', url: '/assets/..%2f..%2fsecret.txt' });
+      const response = await app.inject({ method: 'GET', url });
 
-    expect(response.statusCode).not.toBe(200);
-    expect(response.body).not.toContain('secret');
+      expect(response.body).not.toContain(OUTSIDE_MARKER);
+      expect(response.body).not.toContain(DOTFILE_MARKER);
+    });
   });
 
   it('still refuses /api/pantry without a sign-in', async () => {
