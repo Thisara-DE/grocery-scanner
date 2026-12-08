@@ -1,0 +1,126 @@
+// The single write path into the pantry. Every change, from the API or anywhere else, goes
+// through `execute`, which runs one command at a time: check, apply, save, then swap in the new
+// state. Reads (`snapshot`) never wait and never see a half-finished change.
+
+import { applyCommand, replay } from '../domain/apply';
+import { CommandSchema, type Command } from '../domain/commands';
+import type {
+  DateRecord,
+  MovementRecord,
+  PantryState,
+  ProductRecord,
+  ScanRecord,
+  StockRecord,
+} from '../domain/records';
+import { StoreCorruptError, type PantryStore } from './store';
+
+/** The same operation id was used again for a different command. */
+export class OperationConflictError extends Error {
+  constructor(operationId: string) {
+    super(`Operation ${operationId} was already used for a different command`);
+    this.name = 'OperationConflictError';
+  }
+}
+
+/** What the pages need to draw the pantry. It is a copy: changing it changes nothing. */
+export interface PantrySnapshot {
+  products: ProductRecord[];
+  stock: StockRecord[];
+  dates: DateRecord[];
+  movements: MovementRecord[];
+  scans: ScanRecord[];
+  /** How many operations have been applied. It goes up by one with every accepted command. */
+  revision: number;
+  /** The household's calendar date, YYYY-MM-DD, in the configured time zone. */
+  today: string;
+}
+
+export interface ExecuteResult {
+  operationId: string;
+  /** True when this operation id was already applied, so nothing was done this time. */
+  replayed: boolean;
+  snapshot: PantrySnapshot;
+}
+
+export class PantryService {
+  private state: PantryState | null = null;
+  // Each command waits for the one before it. The tail never rejects, so one failure cannot
+  // block the commands behind it.
+  private queue: Promise<unknown> = Promise.resolve();
+  private readonly dateFormat: Intl.DateTimeFormat;
+
+  constructor(
+    private readonly store: PantryStore,
+    private readonly clock: () => Date,
+    timeZone: string,
+  ) {
+    // 'en-CA' writes dates as YYYY-MM-DD. An unknown time zone throws here, at start-up.
+    this.dateFormat = new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    });
+  }
+
+  /** Loads the journal and rebuilds the pantry from it. Nothing is written. */
+  async init(): Promise<void> {
+    try {
+      this.state = replay(await this.store.load());
+    } catch (error) {
+      if (error instanceof StoreCorruptError) throw error;
+      throw new StoreCorruptError('The pantry journal could not be loaded or replayed', {
+        cause: error,
+      });
+    }
+  }
+
+  snapshot(): PantrySnapshot {
+    const state = this.requireState();
+    return {
+      products: structuredClone(state.products),
+      stock: structuredClone(state.stock),
+      dates: structuredClone(state.dates),
+      movements: structuredClone(state.movements),
+      scans: structuredClone(state.scans),
+      revision: state.operations.length,
+      today: this.dateFormat.format(this.clock()),
+    };
+  }
+
+  execute(command: Command): Promise<ExecuteResult> {
+    const result = this.queue.then(() => this.executeNow(command));
+    this.queue = result.catch(() => undefined);
+    return result;
+  }
+
+  private async executeNow(input: Command): Promise<ExecuteResult> {
+    const state = this.requireState();
+    // The API checks the command too; this keeps the service safe whoever calls it.
+    const command = CommandSchema.parse(input);
+
+    // applyCommand does not look for repeats, so this must happen first. The command is already
+    // parsed, so its JSON is written the same way as the stored one.
+    const seen = state.operations.find((row) => row.operation_id === command.operationId);
+    if (seen) {
+      if (seen.payload_json !== JSON.stringify(command)) {
+        throw new OperationConflictError(command.operationId);
+      }
+      return { operationId: command.operationId, replayed: true, snapshot: this.snapshot() };
+    }
+
+    const next = applyCommand(state, command, this.clock().toISOString());
+    const operation = next.operations.at(-1);
+    if (!operation) throw new Error('applyCommand did not record the operation');
+
+    // The new state is kept only after the store has it. If the store fails, nothing changed.
+    await this.store.commit(operation, next);
+    this.state = next;
+    return { operationId: command.operationId, replayed: false, snapshot: this.snapshot() };
+  }
+
+  private requireState(): PantryState {
+    if (this.state === null) throw new Error('PantryService not initialised');
+    return this.state;
+  }
+}
