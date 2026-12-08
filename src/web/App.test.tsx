@@ -1,0 +1,38 @@
+import { render, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { App } from './App';
+import { jsonResponse, snapshotFrom } from './test-snapshot';
+import { PantryProvider } from './usePantry';
+
+beforeEach(() => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(() => Promise.resolve(jsonResponse(snapshotFrom([])))),
+  );
+});
+
+function renderAt(path: string) {
+  return render(
+    <PantryProvider>
+      <MemoryRouter initialEntries={[path]}>
+        <App />
+      </MemoryRouter>
+    </PantryProvider>,
+  );
+}
+
+describe('App routes', () => {
+  it('shows the pantry at /', async () => {
+    renderAt('/');
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Pantry' })).toBeInTheDocument();
+  });
+
+  it('shows "Page not found" with a link home for any other address', () => {
+    renderAt('/nowhere');
+
+    expect(screen.getByRole('heading', { level: 1, name: 'Page not found' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /pantry/i })).toHaveAttribute('href', '/');
+  });
+});

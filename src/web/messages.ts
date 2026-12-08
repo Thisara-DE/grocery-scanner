@@ -1,0 +1,52 @@
+// What the person sees when something goes wrong. The UI always shows `messageFor(code)` and never
+// the server's own `message`: that text is written for developers and can echo what the user typed.
+// Wording describes what happened and what to do next; it never says food is safe or unsafe.
+
+import type { RuleCode } from '../domain/apply';
+
+// The `code` values the API itself sends (src/server/app.ts), plus the two this browser code
+// raises when there is no usable answer (src/web/api.ts).
+type ApiCode =
+  | 'invalid_request'
+  | 'request_too_large'
+  | 'not_signed_in'
+  | 'not_in_household'
+  | 'not_found'
+  | 'operation_id_reused'
+  | 'store_unavailable'
+  | 'internal_error'
+  | 'network_error'
+  | 'unexpected_response';
+
+// `Record<..., string>` makes the compiler list any code that has no sentence yet, so a new
+// RuleCode in the domain cannot be forgotten here.
+const MESSAGES: Record<ApiCode | RuleCode, string> = {
+  invalid_request: 'Something in that request was not right. Check what you entered and try again.',
+  request_too_large: 'That is too much to send in one go. Try again with less.',
+  not_signed_in: 'You are not signed in. Sign in and try again.',
+  not_in_household: 'This account is not part of the household, so it cannot use the pantry.',
+  not_found: 'We could not find that. It may have been moved or removed.',
+  operation_id_reused:
+    'That change was already sent with different details. Reload the page and try again.',
+  store_unavailable:
+    'The pantry could not be saved, so nothing was changed. Try again in a moment.',
+  internal_error: 'Something went wrong on our side. Try again in a moment.',
+  network_error: 'We could not reach the pantry. Check your connection and try again.',
+  unexpected_response: 'The pantry sent back something we could not understand. Try again.',
+
+  unknown_product: 'That product is not in the pantry.',
+  unknown_stock: 'That stock entry is no longer in the pantry. Reload the page and try again.',
+  insufficient_stock: 'There is not enough in stock to do that.',
+  unknown_operation: 'We could not find the change you wanted to undo.',
+  not_undoable: 'That change cannot be undone.',
+  already_undone: 'That change has already been undone.',
+  undo_would_go_negative: 'Undoing that would take the stock below zero, so it was not undone.',
+};
+
+const FALLBACK_MESSAGE = 'Something went wrong. Try again.';
+
+/** A plain sentence for an error code, with a generic one for any code we do not know. */
+export function messageFor(code: string): string {
+  // hasOwn, not `code in MESSAGES`, so a code like "constructor" cannot match a built-in key.
+  return Object.hasOwn(MESSAGES, code) ? MESSAGES[code as ApiCode | RuleCode] : FALLBACK_MESSAGE;
+}

@@ -21,6 +21,9 @@ export default defineConfig({
           name: 'web',
           environment: 'jsdom',
           include: ['src/web/**/*.test.{ts,tsx}'],
+          // Adds the jest-dom matchers and unmounts each test's components (Testing Library only
+          // does that by itself when Vitest globals are on, and they are off here).
+          setupFiles: ['src/web/test-setup.ts'],
         },
       },
     ],
