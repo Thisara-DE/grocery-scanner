@@ -7,9 +7,9 @@
     "node": ">=22.12"
   },
   "scripts": {
-    "dev": "concurrently -n server,web -c blue,green \"tsx watch src/server/main.ts\" \"vite\"",
+    "dev": "concurrently -n server,web -c blue,green \"tsx watch --env-file-if-exists=.env src/server/main.ts\" \"vite\"",
     "build": "vite build",
-    "start": "tsx src/server/main.ts",
+    "start": "tsx --env-file-if-exists=.env src/server/main.ts",
     "test": "vitest run",
     "lint": "eslint . && prettier --check .",
     "typecheck": "tsc --noEmit && tsc --noEmit -p src/web",

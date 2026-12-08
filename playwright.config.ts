@@ -53,6 +53,13 @@ export default defineConfig({
       WEB_ROOT: 'dist/web',
       // Never ask Open Food Facts about a scan: the tests must not need the internet.
       PRODUCT_LOOKUP: 'off',
+      // `npm start` also reads the household's .env, but a setting that is already in the
+      // environment wins over the file. These are set (blank means "not set") so nothing in
+      // somebody's .env, such as a different HOST or demo mode, can change what the tests run on.
+      HOST: '127.0.0.1',
+      HOUSEHOLD_TIMEZONE: '',
+      PANTRY_DEMO: '',
+      ALLOW_DEV_LOGIN_ON_NETWORK: '',
     },
   })),
 });

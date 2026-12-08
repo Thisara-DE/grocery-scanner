@@ -22,16 +22,24 @@ npx playwright install chromium   # only needed to run the end-to-end tests
 
 ## Settings
 
-The server reads its settings from environment variables. In PowerShell, set them for the
-current window before you start it:
+The server reads its settings from environment variables, and `npm start` and `npm run dev` fill
+them in from a file named `.env` in this folder. Set it up once:
 
 ```powershell
-$env:HOUSEHOLD_ALLOWLIST = 'you@example.com'   # who may use the pantry, comma separated
-$env:DEV_USER_EMAIL = 'you@example.com'        # who the server treats you as (development login)
+Copy-Item .env.example .env
+notepad .env    # put your own email after HOUSEHOLD_ALLOWLIST and DEV_USER_EMAIL, then save
 ```
 
+`.env` is for this computer only and is not part of git (`.env.example` is the copy that is).
+There is no need to type settings in every PowerShell window. A setting you do set in the window
+wins over the file, and a missing `.env` is fine (the server then needs the two settings below in
+the window). The two you need:
+
+- `HOUSEHOLD_ALLOWLIST`: who may use the pantry, comma separated.
+- `DEV_USER_EMAIL`: who the server treats you as (the development login).
+
 Google sign-in is not built yet, so the server refuses to start with `NODE_ENV=production`.
-Optional settings, with their defaults:
+Optional settings, with their defaults (restart the server after editing `.env`; it reads the file when it starts):
 
 | Variable                     | Default            | Meaning                                                                 |
 | ---------------------------- | ------------------ | ----------------------------------------------------------------------- |
