@@ -1,4 +1,5 @@
 import {
+  GS1_SYMBOLOGY_IDENTIFIER,
   looksLikeElementString,
   parseDigitalLink,
   parseElementString,
@@ -42,6 +43,9 @@ export const MAX_SCAN_LENGTH = 4096;
 // number can mean different products elsewhere. They must never be matched globally.
 const RESTRICTED_EAN13_PREFIX = /^(02|04|2)/;
 const RESTRICTED_EAN8_PREFIX = /^[02]/;
+
+// "]" + a letter + one more character: the AIM symbology identifier some scanners prepend.
+const AIM_IDENTIFIER = /^\][A-Za-z][0-9A-Za-z]/;
 
 /** Checks the GS1 mod-10 check digit (the last digit) of an 8, 12, 13 or 14 digit code. */
 export function isValidCheckDigit(digits: string): boolean {
@@ -90,7 +94,14 @@ export function expandUpcE(upcE: string): string {
 export function readBarcode(raw: string, options?: ReadOptions): BarcodeReading {
   if (raw.length > MAX_SCAN_LENGTH) return unrecognised(raw, 'invalid');
 
-  const text = withoutTrailingLineBreaks(raw);
+  const scan = withoutTrailingLineBreaks(raw);
+  if (scan === '') return unrecognised(raw, 'invalid');
+
+  // A non-GS1 identifier (]E0 on an EAN-13, ]Q1 on a plain QR ...) is dropped for classifying
+  // only, and it rules out GS1 element data. `raw` keeps it.
+  const identifier = AIM_IDENTIFIER.exec(scan)?.[0];
+  const isNonGs1 = identifier !== undefined && !GS1_SYMBOLOGY_IDENTIFIER.test(scan);
+  const text = isNonGs1 ? scan.slice(identifier.length) : scan;
   if (text === '') return unrecognised(raw, 'invalid');
 
   if (/^\d+$/.test(text)) {
@@ -98,7 +109,7 @@ export function readBarcode(raw: string, options?: ReadOptions): BarcodeReading 
     if (reading) return reading;
   }
 
-  if (looksLikeElementString(text)) {
+  if (!isNonGs1 && looksLikeElementString(text)) {
     return gs1Reading(raw, 'gs1_element_string', parseElementString(text, options));
   }
 

@@ -450,6 +450,62 @@ describe('readBarcode: GS1 element strings', () => {
   });
 });
 
+describe('readBarcode: AIM symbology identifiers', () => {
+  it('reads a product code that arrives with a non-GS1 identifier', () => {
+    const raw = ']E04006381333931';
+
+    expect(readBarcode(raw)).toMatchObject({
+      raw,
+      syntax: 'ean_13',
+      scope: 'global',
+      gtin14: '04006381333931',
+      check_digit_valid: true,
+      parse_status: 'parsed',
+    });
+    expect(readBarcode(']E473513537')).toMatchObject({ syntax: 'ean_8', gtin14: '00000073513537' });
+    expect(readBarcode(']A0036000291452\r\n')).toMatchObject({ syntax: 'upc_a' });
+  });
+
+  it('reads a URL that arrives with a non-GS1 identifier as a url', () => {
+    const raw = ']Q1https://example.com/promo';
+
+    expect(readBarcode(raw)).toMatchObject({ raw, syntax: 'url', parse_status: 'unparsed' });
+  });
+
+  it('still finds a Digital Link behind a non-GS1 identifier', () => {
+    expect(
+      readBarcode(']Q1https://example.com/01/00036000291452?17=270630', { referenceYear: 2026 }),
+    ).toMatchObject({ syntax: 'gs1_digital_link', gtin14: '00036000291452' });
+  });
+
+  it('never reads data behind a non-GS1 identifier as a GS1 element string', () => {
+    const lookalike = '01000360002914521727063010ABC';
+
+    expect(readBarcode(']d1' + lookalike)).toMatchObject({
+      syntax: 'unknown',
+      gtin14: null,
+      parse_status: 'unparsed',
+      ...NO_GS1_DATA,
+    });
+    expect(readBarcode(`]d110ABC${GS}17270630`).syntax).toBe('unknown');
+  });
+
+  it('marks an identifier with nothing after it invalid', () => {
+    expect(readBarcode(']E0')).toMatchObject({ syntax: 'unknown', parse_status: 'invalid' });
+  });
+
+  it.each([']C1', ']e0', ']d2', ']Q3', ']J1'])('reads data behind the GS1 identifier %s', (id) => {
+    const reading = readBarcode(`${id}010003600029145210ABC${GS}`);
+
+    expect(reading).toMatchObject({
+      syntax: 'gs1_element_string',
+      gtin14: '00036000291452',
+      parse_status: 'parsed',
+    });
+    expect(reading.raw.startsWith(id)).toBe(true);
+  });
+});
+
 describe('readBarcode: GS1 Digital Link', () => {
   it('reads a Digital Link with a lot and an expiry date', () => {
     const reading = readBarcode('https://example.com/01/00036000291452/10/ABC123?17=270630', {

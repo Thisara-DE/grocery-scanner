@@ -114,12 +114,19 @@ describe('parseElementString: separators', () => {
 });
 
 describe('parseElementString: symbology identifiers', () => {
-  it.each([']C1', ']e0', ']d2', ']Q3'])('skips a leading %s', (prefix) => {
+  it.each([']C1', ']e0', ']d2', ']Q3', ']J1'])('skips a leading %s', (prefix) => {
     const parse = parseElementString(`${prefix}01${GTIN}10LOT${GS}`, OPTIONS);
 
     expect(parse.gtin14).toBe(GTIN);
     expect(parse.lot?.value).toBe('LOT');
     expect(parse.parse_status).toBe('parsed');
+  });
+
+  it('does not skip an identifier that is not a GS1 one', () => {
+    const parse = parseElementString(`]E001${GTIN}`, OPTIONS);
+
+    expect(parse.gtin14).toBeNull();
+    expect(parse.parse_status).toBe('ambiguous');
   });
 
   it('only skips an identifier at the very start', () => {

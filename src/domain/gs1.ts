@@ -45,15 +45,17 @@ export interface Gs1Parse {
 /** The group separator (FNC1 in a barcode) that ends a variable-length element. */
 const GS = '\x1d';
 
-// ]C1, ]e0, ]d2, ]Q3 ...: the scanner's note about which symbology it read. Not data.
-const SYMBOLOGY_IDENTIFIER = /^\][A-Za-z][0-9A-Za-z]/;
+// The scanner's note about which symbology it read, not data. Only these mean GS1 data:
+// GS1-128 (]C1), GS1 DataBar/EAN.UCC composite (]e0), GS1 DataMatrix (]d2), GS1 QR (]Q3) and
+// GS1 DotCode (]J1). Other identifiers, such as ]E0 (EAN-13) or ]Q1 (plain QR), are not GS1.
+export const GS1_SYMBOLOGY_IDENTIFIER = /^\](?:C1|e0|d2|Q3|J1)/;
 
 /**
- * True when scanner text is shaped like a GS1 element string: it starts with a symbology
+ * True when scanner text is shaped like a GS1 element string: it starts with a GS1 symbology
  * identifier, contains a GS, or starts with AI 01 and a full 14-digit GTIN.
  */
 export function looksLikeElementString(text: string): boolean {
-  return SYMBOLOGY_IDENTIFIER.test(text) || text.includes(GS) || /^01\d{14}/.test(text);
+  return GS1_SYMBOLOGY_IDENTIFIER.test(text) || text.includes(GS) || /^01\d{14}/.test(text);
 }
 
 interface AiDefinition {
@@ -241,7 +243,7 @@ function fieldFor(elements: Gs1Element[], ai: string): Gs1Field | null {
 export function parseElementString(text: string, options: ReadOptions = {}): Gs1Parse {
   const { referenceYear, separatorTrusted } = resolveOptions(options);
 
-  const body = text.replace(SYMBOLOGY_IDENTIFIER, '');
+  const body = text.replace(GS1_SYMBOLOGY_IDENTIFIER, '');
   const messageHasSeparator = body.includes(GS);
   const elements: Gs1Element[] = [];
   let stoppedAtUnknownAi = false;
