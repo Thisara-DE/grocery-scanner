@@ -27,7 +27,7 @@ const MESSAGES: Record<ApiCode | RuleCode, string> = {
   not_in_household: 'This account is not part of the household, so it cannot use the pantry.',
   not_found: 'We could not find that. It may have been moved or removed.',
   operation_id_reused:
-    'That change was already sent with different details. Reload the page and try again.',
+    'This item may already have been saved. Check the pantry before adding it again.',
   store_unavailable:
     'The pantry could not be saved, so nothing was changed. Try again in a moment.',
   internal_error: 'Something went wrong on our side. Try again in a moment.',

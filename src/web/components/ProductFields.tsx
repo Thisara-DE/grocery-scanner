@@ -40,6 +40,8 @@ export function ProductFields({ product, onChange, errors }: Props) {
       ))}
       <TextField
         label="Name"
+        // A hand-entered item has no notes and nothing filled in, so start the cursor here.
+        autoFocus={product.notes.length === 0}
         value={product.name}
         error={errors.name}
         onChange={(event) => onChange({ ...product, name: event.target.value })}

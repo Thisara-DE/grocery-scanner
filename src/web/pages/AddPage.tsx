@@ -68,6 +68,14 @@ export function AddPage() {
       </datalist>
 
       <BarcodeField inputRef={add.barcodeRef} onScan={(raw) => void add.scan(raw)} />
+      <button
+        type="button"
+        className="secondary"
+        disabled={entry !== null || add.looking}
+        onClick={add.startManual}
+      >
+        Add an item without a barcode
+      </button>
       {add.looking && <p role="status">Looking up the barcode…</p>}
       {add.notice !== null && <p role="status">{add.notice}</p>}
 
@@ -110,17 +118,22 @@ export function AddPage() {
           <DateFields
             rows={entry.dates}
             errors={errors?.dateRows}
-            onChange={(dates) => add.edit({ dates })}
+            // A row means the label has a date, so the box saying it has none is cleared.
+            onChange={(dates) =>
+              add.edit({ dates, noDate: dates.length > 0 ? false : entry.noDate })
+            }
           />
           {errors?.dates !== undefined && <p className="field-error">{errors.dates}</p>}
-          <label className="choice">
-            <input
-              type="checkbox"
-              checked={entry.noDate}
-              onChange={(event) => add.edit({ noDate: event.target.checked })}
-            />
-            No readable date
-          </label>
+          {entry.dates.length === 0 && (
+            <label className="choice">
+              <input
+                type="checkbox"
+                checked={entry.noDate}
+                onChange={(event) => add.edit({ noDate: event.target.checked })}
+              />
+              No readable date
+            </label>
+          )}
 
           {errors?.other.map((message) => (
             <p key={message} className="field-error">

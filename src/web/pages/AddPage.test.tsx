@@ -704,3 +704,150 @@ describe('AddPage: clear item', () => {
     expect(postedAdd(0).scans).toEqual([OTHER_GTIN_BARCODE]);
   });
 });
+
+describe('AddPage: an item without a barcode', () => {
+  const startManual = (user: ReturnType<typeof userEvent.setup>) =>
+    user.click(screen.getByRole('button', { name: 'Add an item without a barcode' }));
+
+  it('adds an item by name only, with no barcode and no scans', async () => {
+    const user = renderPage();
+
+    await startManual(user);
+    await user.type(await screen.findByLabelText('Name'), 'Loose carrots');
+    await user.type(screen.getByLabelText('Location'), 'Fridge');
+    await user.click(screen.getByLabelText('No readable date'));
+    await user.click(confirmButton());
+
+    expect(lookupBarcode).not.toHaveBeenCalled();
+    expect(postedAdd(0)).toMatchObject({
+      operationId: uuid(1),
+      product: { newProduct: { name: 'Loose carrots', sourceType: 'manual_label' } },
+      scans: [],
+    });
+    expect(postedAdd(0).product).not.toHaveProperty('newProduct.barcode');
+    expect(await screen.findByText('Saved: 1 x Loose carrots, no date recorded')).toBeVisible();
+  });
+
+  it('starts the entry with empty product fields and no lookup', async () => {
+    const user = renderPage();
+
+    await startManual(user);
+
+    expect(screen.getByLabelText('Name')).toHaveValue('');
+    expect(screen.getByLabelText('Name')).toHaveFocus();
+    expect(lookupBarcode).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Add an item without a barcode' })).toBeDisabled();
+  });
+
+  it('attaches a scan as the first scan and sets the barcode, without a lookup or losing typing', async () => {
+    const user = renderPage();
+    await startManual(user);
+    await user.type(await screen.findByLabelText('Name'), 'Oat milk');
+    await user.type(screen.getByLabelText('Location'), 'Pantry');
+    await user.click(screen.getByLabelText('No readable date'));
+
+    await scan(user, CHICKPEAS_BARCODE);
+
+    expect(await screen.findByText('Barcode attached')).toBeInTheDocument();
+    expect(lookupBarcode).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('Name')).toHaveValue('Oat milk');
+    await user.click(confirmButton());
+
+    expect(postedAdd(0).product).toEqual({
+      newProduct: { name: 'Oat milk', barcode: CHICKPEAS_BARCODE, sourceType: 'manual_label' },
+    });
+    expect(postedAdd(0).scans).toEqual([CHICKPEAS_BARCODE]);
+  });
+
+  it('still refuses a different product code after the first scan', async () => {
+    const user = renderPage();
+    await startManual(user);
+    await scan(user, CHICKPEAS_BARCODE);
+
+    await scan(user, OTHER_GTIN_BARCODE);
+
+    expect(await screen.findByText('Finish or clear this item first')).toBeInTheDocument();
+  });
+
+  it('uses a new operation id for the next item after Clear item', async () => {
+    const user = renderPage();
+    await startManual(user);
+    await user.click(screen.getByRole('button', { name: 'Clear item' }));
+
+    await startManual(user);
+    await user.type(await screen.findByLabelText('Name'), 'Loose carrots');
+    await user.type(screen.getByLabelText('Location'), 'Fridge');
+    await user.click(screen.getByLabelText('No readable date'));
+    await user.click(confirmButton());
+
+    await vi.waitFor(() => expect(postOperation).toHaveBeenCalledTimes(1));
+    expect(posted(0).operationId).toBe(uuid(2));
+  });
+});
+
+describe('AddPage: retrying after edits', () => {
+  it('keeps the same operation id even when the fields were edited after a failure', async () => {
+    postOperation.mockRejectedValueOnce(new api.ApiError('network_error', 'offline'));
+    const user = renderPage();
+    await fillMinimum(user);
+    await user.click(confirmButton());
+    await screen.findByRole('alert');
+
+    await user.type(screen.getByLabelText('Name'), ' tinned');
+    await user.click(confirmButton());
+
+    await vi.waitFor(() => expect(postOperation).toHaveBeenCalledTimes(2));
+    expect(posted(1).operationId).toBe(posted(0).operationId);
+    expect(postedAdd(1).product).toMatchObject({ newProduct: { name: 'Chickpeas tinned' } });
+  });
+
+  it('warns that an item may already be saved when the server reports a reused id', async () => {
+    postOperation.mockRejectedValueOnce(new api.ApiError('operation_id_reused', 'x'));
+    const user = renderPage();
+    await fillMinimum(user);
+
+    await user.click(confirmButton());
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'This item may already have been saved. Check the pantry before adding it again.',
+    );
+  });
+});
+
+describe('AddPage: No readable date', () => {
+  it('is hidden and unticked once a date row exists, and the posted command has the row', async () => {
+    const user = renderPage();
+    await fillMinimum(user);
+    expect(screen.getByLabelText('No readable date')).toBeChecked();
+
+    await user.click(screen.getByRole('button', { name: 'Add a date' }));
+
+    expect(screen.queryByLabelText('No readable date')).not.toBeInTheDocument();
+    const row = screen.getByRole('group', { name: 'Date 1' });
+    await user.selectOptions(within(row).getByLabelText('Precision'), 'year');
+    await user.type(within(row).getByLabelText('Year'), '2028');
+    await user.click(confirmButton());
+
+    expect(postedAdd(0).dates).toEqual([
+      {
+        dateKind: 'best_before',
+        precision: 'year',
+        normalizedDate: '2028',
+        sourceType: 'manual_label',
+      },
+    ]);
+  });
+
+  it('comes back unticked when the last date row is removed', async () => {
+    const user = renderPage();
+    await fillMinimum(user);
+    await user.click(screen.getByRole('button', { name: 'Add a date' }));
+
+    await user.click(screen.getByRole('button', { name: 'Remove date 1' }));
+
+    expect(screen.getByLabelText('No readable date')).not.toBeChecked();
+    await user.click(confirmButton());
+    expect(screen.getByText('Add a printed date or tick No readable date')).toBeInTheDocument();
+    expect(postOperation).not.toHaveBeenCalled();
+  });
+});

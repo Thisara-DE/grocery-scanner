@@ -44,6 +44,12 @@ describe('messageFor', () => {
     expect(messageFor('toString')).toBe(FALLBACK);
   });
 
+  it('tells the person a reused operation id may mean the item was already saved', () => {
+    expect(messageFor('operation_id_reused')).toBe(
+      'This item may already have been saved. Check the pantry before adding it again.',
+    );
+  });
+
   it('never says food is safe or unsafe', () => {
     for (const code of [...API_CODES, ...RULE_CODES]) {
       expect(messageFor(code)).not.toMatch(/safe|spoil|expired food/i);

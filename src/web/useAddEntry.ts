@@ -15,6 +15,7 @@ import {
   NOTICE_BUSY,
   savedMessage,
   startEntry,
+  startManualEntry,
   type AddMode,
   type EntryDraft,
 } from './addEntry';
@@ -154,6 +155,15 @@ export function useAddEntry() {
     }
   }
 
+  /** Opens an item with empty product fields, for something with no barcode to scan. */
+  function startManual() {
+    if (entry !== null || lookingRef.current) return;
+    setAttempted(false);
+    setSaveError(null);
+    setNotice(null);
+    setEntry(startManualEntry(crypto.randomUUID()));
+  }
+
   function clearItem() {
     setEntry(null);
     setAttempted(false);
@@ -181,6 +191,7 @@ export function useAddEntry() {
     scan,
     confirm,
     undo,
+    startManual,
     clearItem,
   };
 }

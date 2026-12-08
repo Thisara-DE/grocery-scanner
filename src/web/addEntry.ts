@@ -22,6 +22,7 @@ export const MAX_SCANS = 4;
 
 export const NOTICE_DIFFERENT_PRODUCT = 'Finish or clear this item first';
 export const NOTICE_TOO_MANY = 'No more barcodes can be attached to this item';
+export const NOTICE_FIRST_SCAN = 'Barcode attached';
 export const NOTICE_ATTACHED = 'Second barcode attached';
 export const NOTICE_BUSY = 'Still looking up the last barcode';
 export const MESSAGE_NEEDS_DATE = 'Add a printed date or tick No readable date';
@@ -141,13 +142,40 @@ export function startEntry(args: {
   };
 }
 
-/** Adds another scan to the open item, unless it is a different product or the list is full. */
+/**
+ * Opens an item the person types by hand, with no barcode yet: empty product fields, no scans.
+ * A scan made while it is open becomes its first scan (see addScan).
+ */
+export function startManualEntry(operationId: string): EntryDraft {
+  return {
+    operationId,
+    scans: [],
+    gtin14: null,
+    product: productFrom(null, []),
+    quantity: '1',
+    lot: '',
+    lotNeedsCheck: false,
+    purchaseDate: '',
+    dates: [],
+    noDate: false,
+  };
+}
+
+/**
+ * Adds a scan to the open item, unless it is a different product or the list is full. Nothing is
+ * looked up and nothing the person typed is replaced. On an item with no scans yet, this scan
+ * becomes the first one, and so the barcode of the product.
+ */
 export function addScan(entry: EntryDraft, raw: string): { entry: EntryDraft; notice: string } {
   const reading = readBarcode(raw);
   if (hasGtin(reading) && entry.gtin14 !== null && reading.gtin14 !== entry.gtin14) {
     return { entry, notice: NOTICE_DIFFERENT_PRODUCT };
   }
   if (entry.scans.length >= MAX_SCANS) return { entry, notice: NOTICE_TOO_MANY };
+  if (entry.scans.length === 0) {
+    const gtin14 = hasGtin(reading) ? reading.gtin14 : null;
+    return { entry: { ...entry, scans: [raw], gtin14 }, notice: NOTICE_FIRST_SCAN };
+  }
   return { entry: { ...entry, scans: [...entry.scans, raw] }, notice: NOTICE_ATTACHED };
 }
 
