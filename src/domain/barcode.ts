@@ -198,12 +198,13 @@ function readPlainDigits(raw: string, digits: string): BarcodeReading | null {
   switch (digits.length) {
     case 8:
       return readEightDigits(raw, digits);
-    // 12, 13 and 14 digits share one rule, applied to the 14-digit form, so a store number is
-    // restricted however many zeros it arrives with.
+    // For 12 and 13 digits we know the code's real length, so its own leading zeros are not
+    // padding: judge it by the EAN-13 rule directly. (UPC-A is an EAN-13 with a leading 0.)
     case 12:
-      return productCode(raw, 'upc_a', digits, isPaddedRestrictedNumber(digits.padStart(14, '0')));
+      return productCode(raw, 'upc_a', digits, RESTRICTED_EAN13_PREFIX.test('0' + digits));
     case 13:
-      return productCode(raw, 'ean_13', digits, isPaddedRestrictedNumber(digits.padStart(14, '0')));
+      return productCode(raw, 'ean_13', digits, RESTRICTED_EAN13_PREFIX.test(digits));
+    // A 14-digit code may be a padded shorter code of unknown length, so infer it from the zeros.
     case 14:
       return productCode(raw, 'gtin_14', digits, isPaddedRestrictedNumber(digits));
     default:

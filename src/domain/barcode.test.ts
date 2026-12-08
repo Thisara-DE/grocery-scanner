@@ -175,6 +175,24 @@ describe('readBarcode: restricted scope', () => {
     });
   });
 
+  // F4: a 12- or 13-digit code's own leading zeros are not padding, so it is judged only by the
+  // EAN-13 rule, never mistaken for a padded EAN-8.
+  it('keeps a UPC-A with four leading zeros global', () => {
+    expect(readBarcode('000021234590')).toMatchObject({
+      syntax: 'upc_a',
+      scope: 'global',
+      gtin14: '00000021234590',
+    });
+  });
+
+  it('keeps an EAN-13 with five leading zeros global', () => {
+    expect(readBarcode('0000021234590')).toMatchObject({
+      syntax: 'ean_13',
+      scope: 'global',
+      gtin14: '00000021234590',
+    });
+  });
+
   it('keeps an ordinary padded product code global', () => {
     expect(readBarcode('00036000291452')).toMatchObject({
       scope: 'global',
