@@ -1,7 +1,7 @@
-// The page frame and the list of routes. The add-groceries page (/add) and the stock page
-// (/stock/:stockId) are added here as they are built.
+// The page frame and the list of routes. The stock page (/stock/:stockId) is added here when it is built.
 
 import { Link, Route, Routes } from 'react-router';
+import { AddPage } from './pages/AddPage';
 import { PantryPage } from './pages/PantryPage';
 
 function NotFoundPage() {
@@ -19,6 +19,7 @@ export function App() {
     <main>
       <Routes>
         <Route path="/" element={<PantryPage />} />
+        <Route path="/add" element={<AddPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Routes>
     </main>

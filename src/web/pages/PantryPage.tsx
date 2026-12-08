@@ -6,62 +6,9 @@ import { Link } from 'react-router';
 import type { PantryState } from '../../domain/records';
 import { buildPantryView, searchPantry, type PantryRow } from '../../domain/view';
 import type { PantrySnapshot } from '../../server/service';
+import { dateLabel, LOCALE, statusBadge } from '../dates';
 import { messageFor } from '../messages';
 import { usePantry } from '../usePantry';
-
-// A fixed locale, so a date reads the same on every device.
-const LOCALE = 'en-GB';
-
-const KIND_LABELS: Record<string, string> = {
-  best_before: 'Best before',
-  use_by: 'Use by',
-  expiry: 'Expires',
-  use_by_or_expiry: 'Use by / expiry',
-};
-
-type EarliestDate = NonNullable<PantryRow['earliest_date']>;
-
-/** '2027-06-30' -> '30 Jun 2027', '2027-06' -> 'Jun 2027', '2027' -> '2027'. */
-function formatDate(normalizedDate: string, precision: EarliestDate['precision']): string {
-  const year = Number(normalizedDate.slice(0, 4));
-  const month = Number(normalizedDate.slice(5, 7));
-  const day = Number(normalizedDate.slice(8, 10));
-  // UTC on both sides, so the user's own time zone can never move the date by a day.
-  const show = (options: Intl.DateTimeFormatOptions, date: Date) =>
-    new Intl.DateTimeFormat(LOCALE, { timeZone: 'UTC', ...options }).format(date);
-
-  if (precision === 'year' && /^\d{4}$/.test(normalizedDate)) return String(year);
-  if (precision === 'month' && /^\d{4}-\d{2}$/.test(normalizedDate)) {
-    return show({ month: 'short', year: 'numeric' }, new Date(Date.UTC(year, month - 1, 1)));
-  }
-  if (precision === 'day' && /^\d{4}-\d{2}-\d{2}$/.test(normalizedDate)) {
-    const date = new Date(Date.UTC(year, month - 1, day));
-    return show({ day: 'numeric', month: 'short', year: 'numeric' }, date);
-  }
-  // Not the shape we expect: show it as recorded rather than guess.
-  return normalizedDate;
-}
-
-/** The words for a row's date: "Best before Jun 2027", "Date unknown", ... */
-function dateLabel(row: PantryRow): string {
-  if (row.earliest_date !== null) {
-    const kind = KIND_LABELS[row.earliest_date.date_kind] ?? row.earliest_date.date_kind;
-    return `${kind} ${formatDate(row.earliest_date.normalized_date, row.earliest_date.precision)}`;
-  }
-  if (row.date_unknown) return 'Date unknown';
-  // Dates were recorded, but none says when to eat by (for example only a sell-by date).
-  return 'No best before or use by date recorded';
-}
-
-/** The small badge after the date, or null when the date is far off. */
-function statusBadge(row: PantryRow): string | null {
-  if (row.date_status === 'within_30_days') return 'Within 30 days';
-  if (row.date_status === 'passed' && row.earliest_date !== null) {
-    const kind = KIND_LABELS[row.earliest_date.date_kind] ?? row.earliest_date.date_kind;
-    return `${kind} passed`;
-  }
-  return null;
-}
 
 interface ProductGroup {
   productId: string;

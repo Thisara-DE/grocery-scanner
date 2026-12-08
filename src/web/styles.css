@@ -183,6 +183,126 @@ button,
   font-size: 0.85rem;
 }
 
+/* The add-groceries form. */
+button.secondary,
+.button.secondary {
+  background: var(--background);
+  color: var(--accent);
+}
+
+button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin-bottom: 0.75rem;
+}
+
+.field > label,
+.date-row label {
+  font-weight: 600;
+}
+
+.field input,
+.field select,
+.date-row input,
+.date-row select {
+  min-height: var(--touch-target);
+  padding: 0 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font: inherit;
+}
+
+.field input[aria-invalid='true'] {
+  border-color: var(--error-border);
+}
+
+.field-pair {
+  display: grid;
+  grid-template-columns: 2fr 1fr;
+  gap: 0.75rem;
+}
+
+.field-pair select {
+  width: 100%;
+}
+
+.hint,
+.note {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.note {
+  margin: 0 0 0.75rem;
+}
+
+.field-error {
+  margin: 0;
+  color: var(--error-border);
+  font-weight: 600;
+}
+
+fieldset {
+  margin: 0 0 1rem;
+  padding: 0.5rem 0.75rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.choice {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: var(--touch-target);
+}
+
+.entry {
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+}
+
+.entry h2 {
+  margin-top: 1rem;
+}
+
+.product-name {
+  margin: 0;
+  font-size: 1.2rem;
+  font-weight: 600;
+}
+
+.date-row {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.date-row label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.actions,
+.saved {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 1rem 0;
+}
+
+.saved p {
+  margin: 0;
+  font-weight: 600;
+}
+
 @media (min-width: 640px) {
   main {
     padding: 2rem 1rem;

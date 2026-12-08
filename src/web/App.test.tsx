@@ -29,6 +29,15 @@ describe('App routes', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Pantry' })).toBeInTheDocument();
   });
 
+  it('shows the add-groceries page at /add', async () => {
+    renderAt('/add');
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Add groceries' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Back to the pantry' })).toHaveAttribute('href', '/');
+  });
+
   it('shows "Page not found" with a link home for any other address', () => {
     renderAt('/nowhere');
 
