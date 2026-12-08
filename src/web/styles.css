@@ -308,3 +308,8 @@ fieldset {
     padding: 2rem 1rem;
   }
 }
+
+.date-text {
+  margin: 0;
+  font-weight: 600;
+}

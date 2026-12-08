@@ -163,6 +163,13 @@ describe('AddPage: scanning', () => {
     await user.type(screen.getByLabelText('Name'), '{Enter}');
     await user.type(screen.getByLabelText('Location'), '{Enter}');
     await user.type(screen.getByLabelText('Quantity'), '{Enter}');
+    await user.type(screen.getByLabelText('Lot'), '{Enter}');
+    await user.type(screen.getByLabelText('Purchase date'), '{Enter}');
+    await user.click(screen.getByRole('button', { name: 'Add a date' }));
+    const row = screen.getByRole('group', { name: 'Date 1' });
+    await user.type(within(row).getByLabelText('Year'), '{Enter}');
+    await user.type(within(row).getByLabelText('Month'), '{Enter}');
+    await user.type(within(row).getByLabelText('Day'), '{Enter}');
 
     expect(postOperation).not.toHaveBeenCalled();
   });
@@ -276,7 +283,7 @@ describe('AddPage: scanning', () => {
     expect(screen.getByText(messageFor('network_error'))).toBeInTheDocument();
   });
 
-  it('fills the dates and lot a barcode carries, and keeps them editable and removable', async () => {
+  it('fills the dates and lot a barcode carries; the dates are read-only but removable', async () => {
     const raw = 'https://id.example.com/01/00036000291452/10/ABC?17=270630';
     lookupBarcode.mockResolvedValueOnce(lookupOf(raw));
     const user = renderPage();
@@ -284,9 +291,9 @@ describe('AddPage: scanning', () => {
     await scan(user, raw);
 
     const row = await screen.findByRole('group', { name: 'Date 1' });
-    expect(within(row).getByLabelText('Year')).toHaveValue('2027');
-    expect(within(row).getByLabelText('Month')).toHaveValue('06');
-    expect(within(row).getByLabelText('Day')).toHaveValue('30');
+    expect(within(row).getByText('Use by / expiry 30 Jun 2027')).toBeInTheDocument();
+    expect(within(row).getByText('Read from the barcode')).toBeInTheDocument();
+    expect(within(row).queryByRole('textbox')).not.toBeInTheDocument();
     expect(screen.getByLabelText('Lot')).toHaveValue('ABC');
     expect(screen.queryByText('Check the lot against the label')).not.toBeInTheDocument();
 
@@ -849,5 +856,118 @@ describe('AddPage: No readable date', () => {
     await user.click(confirmButton());
     expect(screen.getByText('Add a printed date or tick No readable date')).toBeInTheDocument();
     expect(postOperation).not.toHaveBeenCalled();
+  });
+});
+
+describe('AddPage: a scanner while a button has focus', () => {
+  // A scanner types the digits and then presses Enter. If a button holds focus, the digits must
+  // reach the barcode field and the Enter must not press the button.
+  async function failedSave(user: ReturnType<typeof userEvent.setup>) {
+    postOperation.mockRejectedValueOnce(new api.ApiError('network_error', 'offline'));
+    await fillMinimum(user);
+    await user.click(confirmButton());
+    await screen.findByRole('alert');
+  }
+
+  it('puts the cursor back in the barcode field after a failed save', async () => {
+    const user = renderPage();
+
+    await failedSave(user);
+
+    expect(barcodeInput()).toHaveFocus();
+  });
+
+  it('puts the cursor back in the barcode field after a failed check', async () => {
+    const user = renderPage();
+    await fillMinimum(user);
+    await user.clear(screen.getByLabelText('Name'));
+
+    await user.click(confirmButton());
+
+    expect(screen.getByText('Name is required')).toBeInTheDocument();
+    expect(barcodeInput()).toHaveFocus();
+  });
+
+  it('does not save again when a scan follows a failed save with Confirm focused', async () => {
+    const user = renderPage();
+    await failedSave(user);
+    confirmButton().focus();
+
+    await user.keyboard(`${URL_SCAN}{Enter}`);
+
+    expect(postOperation).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText('Second barcode attached')).toBeInTheDocument();
+    expect(barcodeInput()).toHaveFocus();
+    await user.click(confirmButton());
+    expect(postedAdd(1).scans).toEqual([CHICKPEAS_BARCODE, URL_SCAN]);
+  });
+
+  it('does not clear the item when a scan arrives with Clear item focused', async () => {
+    const user = renderPage();
+    await fillMinimum(user);
+    screen.getByRole('button', { name: 'Clear item' }).focus();
+
+    await user.keyboard(`${URL_SCAN}{Enter}`);
+
+    expect(await screen.findByText('Second barcode attached')).toBeInTheDocument();
+    expect(screen.getByLabelText('Name')).toHaveValue('Chickpeas');
+  });
+
+  it('does not send the undo again when a scan arrives with Undo focused', async () => {
+    const user = renderPage();
+    await fillMinimum(user);
+    await user.click(confirmButton());
+    await screen.findByText(/^Saved:/);
+    postOperation.mockRejectedValueOnce(new api.ApiError('not_undoable', 'x'));
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    await screen.findByRole('alert');
+    lookupBarcode.mockResolvedValueOnce(lookupOf(OTHER_GTIN_BARCODE));
+    screen.getByRole('button', { name: 'Undo' }).focus();
+
+    await user.keyboard(`${OTHER_GTIN_BARCODE}{Enter}`);
+
+    expect(postOperation).toHaveBeenCalledTimes(2);
+    expect(lookupBarcode).toHaveBeenCalledWith(OTHER_GTIN_BARCODE);
+    expect(await screen.findByLabelText('Name')).toBeInTheDocument();
+  });
+
+  it('does not add or remove date rows when a scan arrives with those buttons focused', async () => {
+    const user = renderPage();
+    await fillMinimum(user);
+    await user.click(screen.getByRole('button', { name: 'Add a date' }));
+    screen.getByRole('button', { name: 'Add a date' }).focus();
+
+    await user.keyboard(`${URL_SCAN}{Enter}`);
+    expect(screen.queryByRole('group', { name: 'Date 2' })).not.toBeInTheDocument();
+
+    screen.getByRole('button', { name: 'Remove date 1' }).focus();
+    await user.keyboard(`${URL_SCAN}/2{Enter}`);
+    expect(screen.getByRole('group', { name: 'Date 1' })).toBeInTheDocument();
+  });
+
+  it('still lets a keyboard user press a focused button with Space', async () => {
+    const user = renderPage();
+    await fillMinimum(user);
+    screen.getByRole('button', { name: 'Clear item' }).focus();
+
+    await user.keyboard(' ');
+
+    expect(screen.queryByLabelText('Name')).not.toBeInTheDocument();
+  });
+
+  it('refuses a scan while a save is running instead of losing it', async () => {
+    let finish: (value: Awaited<ReturnType<typeof api.postOperation>>) => void = () => undefined;
+    postOperation.mockReset().mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+    const user = renderPage();
+    await fillMinimum(user);
+    await user.click(confirmButton());
+
+    await scan(user, URL_SCAN);
+
+    expect(await screen.findByText('Saving, scan again in a moment')).toBeInTheDocument();
+    finish({ operationId: uuid(1), replayed: false, snapshot: afterSave });
+    expect(await screen.findByText(/^Saved:/)).toBeInTheDocument();
+    expect(screen.queryByText('Saving, scan again in a moment')).not.toBeInTheDocument();
+    expect(postedAdd(0).scans).toEqual([CHICKPEAS_BARCODE]);
   });
 });

@@ -103,40 +103,48 @@ describe('DateFields', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('offers use by / expiry only on a row that came from a barcode', async () => {
+  it('never offers use by / expiry for a date typed in by hand', async () => {
     const user = userEvent.setup();
-    render(<Harness initial={[barcodeDate]} />);
+    render(<Harness />);
     await user.click(screen.getByRole('button', { name: 'Add a date' }));
 
-    const fromBarcode = within(screen.getByRole('group', { name: 'Date 1' })).getByLabelText(
-      'Kind',
-    );
-    const manual = within(screen.getByRole('group', { name: 'Date 2' })).getByLabelText('Kind');
+    const kind = within(screen.getByRole('group', { name: 'Date 1' })).getByLabelText('Kind');
 
-    expect(
-      within(fromBarcode).getByRole('option', { name: 'Use by / expiry' }),
-    ).toBeInTheDocument();
-    expect(
-      within(manual).queryByRole('option', { name: 'Use by / expiry' }),
-    ).not.toBeInTheDocument();
-    expect(within(manual).getByRole('option', { name: 'Best before' })).toBeInTheDocument();
+    expect(within(kind).queryByRole('option', { name: 'Use by / expiry' })).not.toBeInTheDocument();
+    expect(within(kind).getByRole('option', { name: 'Best before' })).toBeInTheDocument();
   });
 
-  it('lets a barcode row be edited, and keeps its source', async () => {
+  it('shows a date read from a barcode as text that cannot be edited, only removed', async () => {
+    const spy = vi.fn<(rows: DateDraft[]) => void>();
+    render(<Harness initial={[barcodeDate]} onRows={spy} />);
+    const row = screen.getByRole('group', { name: 'Date 1' });
+
+    expect(within(row).getByText('Use by / expiry Jun 2027')).toBeInTheDocument();
+    expect(within(row).getByText('Read from the barcode')).toBeInTheDocument();
+    expect(within(row).queryByRole('textbox')).not.toBeInTheDocument();
+    expect(within(row).queryByRole('combobox')).not.toBeInTheDocument();
+    expect(within(row).getByRole('button', { name: 'Remove date 1' })).toBeInTheDocument();
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('lets a corrected date be added by hand next to a removed barcode date', async () => {
     const user = userEvent.setup();
     const spy = vi.fn<(rows: DateDraft[]) => void>();
     render(<Harness initial={[barcodeDate]} onRows={spy} />);
 
-    expect(screen.getByLabelText('Year')).toHaveValue('2027');
-    expect(screen.getByLabelText('Month')).toHaveValue('06');
-    await user.clear(screen.getByLabelText('Month'));
-    await user.type(screen.getByLabelText('Month'), '07');
+    await user.click(screen.getByRole('button', { name: 'Remove date 1' }));
+    await user.click(screen.getByRole('button', { name: 'Add a date' }));
+    const row = screen.getByRole('group', { name: 'Date 1' });
+    await user.selectOptions(within(row).getByLabelText('Precision'), 'month');
+    await user.type(within(row).getByLabelText('Year'), '2027');
+    await user.type(within(row).getByLabelText('Month'), '07');
 
+    expect(lastRows(spy)).toHaveLength(1);
     expect(lastRows(spy)[0]).toMatchObject({
       normalizedDate: '2027-07',
-      sourceType: 'barcode',
-      rawEncodedValue: '270600',
+      sourceType: 'manual_label',
     });
+    expect(lastRows(spy)[0]).not.toHaveProperty('rawEncodedValue');
   });
 
   it('removes a row', async () => {

@@ -13,6 +13,7 @@ import {
   addScan,
   checkEntry,
   NOTICE_BUSY,
+  NOTICE_SAVING,
   savedMessage,
   startEntry,
   startManualEntry,
@@ -71,6 +72,11 @@ export function useAddEntry() {
       setNotice(NOTICE_BUSY);
       return;
     }
+    // A code scanned during a save would be attached to an item that is about to be cleared.
+    if (savingRef.current) {
+      setNotice(NOTICE_SAVING);
+      return;
+    }
     setNotice(null);
 
     if (entry !== null) {
@@ -102,7 +108,11 @@ export function useAddEntry() {
     if (entry === null || savingRef.current) return;
     setAttempted(true);
     const checked = checkEntry(entry, mode, location);
-    if (!checked.ok) return;
+    if (!checked.ok) {
+      // So the next scan lands in the barcode field, not on the button that was just pressed.
+      focusBarcode();
+      return;
+    }
 
     savingRef.current = true;
     setSaving(true);
@@ -125,9 +135,11 @@ export function useAddEntry() {
     } catch (error) {
       // The form keeps everything, and so does the operation id, for the next try.
       setSaveError(messageFor(errorCodeOf(error)));
+      focusBarcode();
     } finally {
       savingRef.current = false;
       setSaving(false);
+      setNotice((current) => (current === NOTICE_SAVING ? null : current));
     }
   }
 
@@ -152,6 +164,7 @@ export function useAddEntry() {
     } finally {
       undoingRef.current = false;
       setUndoing(false);
+      focusBarcode();
     }
   }
 

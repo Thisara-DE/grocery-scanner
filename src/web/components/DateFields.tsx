@@ -1,5 +1,7 @@
-// The printed dates of one item: a row each, with kind, precision, then the numbers that
-// precision needs. A row from a barcode may be edited or removed like any other.
+// The printed dates of one item: a row each. A row typed by hand has kind, precision, then the
+// numbers that precision needs. A row decoded from a barcode is shown as text and can only be
+// removed: it is recorded as what the barcode held, so it must not be edited. To correct one, the
+// person removes it and adds a row by hand.
 
 import { DateInputSchema } from '../../domain/commands';
 import {
@@ -9,17 +11,15 @@ import {
   type DatePrecision,
 } from '../../domain/gs1';
 import { emptyManualDraft, isComplete, toDateInput, withParts, type DateDraft } from '../dateDraft';
-import { kindLabel } from '../dates';
+import { describeDate, kindLabel } from '../dates';
 
 const PRECISION_LABELS = { day: 'Day', month: 'Month', year: 'Year' } as const;
 
-// The scanner's own wording for "use by or expiry" is only meaningful when it came from a
-// barcode, so a person typing from the label is never offered it.
-function kindsFor(row: DateDraft): readonly DateKind[] {
-  return row.sourceType === 'barcode'
-    ? DATE_KIND_VALUES
-    : DATE_KIND_VALUES.filter((kind) => kind !== 'use_by_or_expiry');
-}
+// "Use by / expiry" is the barcode's own wording (GS1 does not say which of the two it is), so a
+// person typing from the label is never offered it.
+const MANUAL_KINDS: readonly DateKind[] = DATE_KIND_VALUES.filter(
+  (kind) => kind !== 'use_by_or_expiry',
+);
 
 /** What is wrong with a finished row, or undefined. An unfinished row is not nagged about. */
 function liveProblem(row: DateDraft): string | undefined {
@@ -45,8 +45,37 @@ export function DateFields({ rows, onChange, errors = {} }: Props) {
   return (
     <div className="date-rows">
       {rows.map((row, index) => {
-        const problem = errors[index] ?? liveProblem(row);
         const label = `Date ${index + 1}`;
+        const removeButton = (
+          <button
+            type="button"
+            className="secondary"
+            aria-label={`Remove date ${index + 1}`}
+            onClick={() => onChange(rows.filter((_, i) => i !== index))}
+          >
+            Remove
+          </button>
+        );
+
+        if (row.sourceType === 'barcode') {
+          return (
+            <fieldset key={row.key} className="date-row">
+              <legend>{label}</legend>
+              <p className="date-text">
+                {describeDate(row.kind, row.normalizedDate, row.precision)}
+              </p>
+              <p className="note">Read from the barcode</p>
+              {removeButton}
+              {errors[index] !== undefined && (
+                <p className="field-error" role="alert">
+                  {errors[index]}
+                </p>
+              )}
+            </fieldset>
+          );
+        }
+
+        const problem = errors[index] ?? liveProblem(row);
         return (
           <fieldset key={row.key} className="date-row">
             <legend>{label}</legend>
@@ -58,7 +87,7 @@ export function DateFields({ rows, onChange, errors = {} }: Props) {
                   update(index, withParts(row, { kind: event.target.value as DateKind }))
                 }
               >
-                {kindsFor(row).map((kind) => (
+                {MANUAL_KINDS.map((kind) => (
                   <option key={kind} value={kind}>
                     {kindLabel(kind)}
                   </option>
@@ -70,12 +99,7 @@ export function DateFields({ rows, onChange, errors = {} }: Props) {
               <select
                 value={row.precision}
                 onChange={(event) =>
-                  update(
-                    index,
-                    withParts(row, {
-                      precision: event.target.value as DatePrecision,
-                    }),
-                  )
+                  update(index, withParts(row, { precision: event.target.value as DatePrecision }))
                 }
               >
                 {DATE_PRECISION_VALUES.map((precision) => (
@@ -122,14 +146,7 @@ export function DateFields({ rows, onChange, errors = {} }: Props) {
                 />
               </label>
             )}
-            <button
-              type="button"
-              className="secondary"
-              aria-label={`Remove date ${index + 1}`}
-              onClick={() => onChange(rows.filter((_, i) => i !== index))}
-            >
-              Remove
-            </button>
+            {removeButton}
             {problem !== undefined && (
               <p className="field-error" role="alert">
                 {problem}

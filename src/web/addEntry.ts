@@ -24,6 +24,7 @@ export const NOTICE_DIFFERENT_PRODUCT = 'Finish or clear this item first';
 export const NOTICE_TOO_MANY = 'No more barcodes can be attached to this item';
 export const NOTICE_FIRST_SCAN = 'Barcode attached';
 export const NOTICE_ATTACHED = 'Second barcode attached';
+export const NOTICE_SAVING = 'Saving, scan again in a moment';
 export const NOTICE_BUSY = 'Still looking up the last barcode';
 export const MESSAGE_NEEDS_DATE = 'Add a printed date or tick No readable date';
 

@@ -10,6 +10,7 @@ import { DateFields } from '../components/DateFields';
 import { ProductFields } from '../components/ProductFields';
 import { TextField } from '../components/TextField';
 import { useAddEntry } from '../useAddEntry';
+import { useScannerFocus } from '../useScannerFocus';
 import { usePantry } from '../usePantry';
 
 const MODES: { value: AddMode; label: string }[] = [
@@ -19,6 +20,7 @@ const MODES: { value: AddMode; label: string }[] = [
 
 export function AddPage() {
   const add = useAddEntry();
+  useScannerFocus(add.barcodeRef);
   const { snapshot } = usePantry();
   const locationListId = useId();
   const { entry, errors, outcome } = add;
