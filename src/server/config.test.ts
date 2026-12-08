@@ -18,6 +18,7 @@ describe('loadConfig defaults', () => {
       webRoot: 'dist/web',
       demo: false,
       productLookup: 'on',
+      devLoginOnNetwork: false,
     });
   });
 
@@ -28,6 +29,7 @@ describe('loadConfig defaults', () => {
       PANTRY_DATA_FILE: 'somewhere/else.json',
       HOUSEHOLD_ALLOWLIST: 'one@example.com',
       DEV_USER_EMAIL: 'me@example.com',
+      ALLOW_DEV_LOGIN_ON_NETWORK: 'true',
       HOUSEHOLD_TIMEZONE: 'America/Chicago',
       NODE_ENV: 'test',
       WEB_ROOT: 'somewhere/web',
@@ -46,6 +48,7 @@ describe('loadConfig defaults', () => {
       webRoot: 'somewhere/web',
       demo: true,
       productLookup: 'off',
+      devLoginOnNetwork: true,
     });
   });
 
@@ -121,7 +124,67 @@ describe('loadConfig PANTRY_DEMO, WEB_ROOT and PRODUCT_LOOKUP', () => {
   });
 });
 
+describe('loadConfig development login and HOST', () => {
+  const dev = { ...valid, DEV_USER_EMAIL: 'me@example.com' };
+
+  it.each(['127.0.0.1', '::1', '[::1]', 'localhost', ' LocalHost '])(
+    'accepts the development login on the loopback address %s',
+    (host) => {
+      const config = loadConfig({ ...dev, HOST: host });
+
+      expect(config.devLoginOnNetwork).toBe(false);
+    },
+  );
+
+  it.each(['0.0.0.0', '::', '192.168.1.20', 'pantry.example.com'])(
+    'refuses the development login on HOST=%s and names both variables',
+    (host) => {
+      expect(() => loadConfig({ ...dev, HOST: host })).toThrow(
+        /DEV_USER_EMAIL.*HOST.*ALLOW_DEV_LOGIN_ON_NETWORK|HOST.*DEV_USER_EMAIL.*ALLOW_DEV_LOGIN_ON_NETWORK/,
+      );
+    },
+  );
+
+  it('lets a non-loopback HOST through when there is no development login', () => {
+    const config = loadConfig({ ...valid, HOST: '0.0.0.0' });
+
+    expect(config.host).toBe('0.0.0.0');
+    expect(config.devLoginOnNetwork).toBe(false);
+  });
+
+  it('accepts the development login on the network with ALLOW_DEV_LOGIN_ON_NETWORK=true', () => {
+    const config = loadConfig({ ...dev, HOST: '0.0.0.0', ALLOW_DEV_LOGIN_ON_NETWORK: 'true' });
+
+    expect(config.host).toBe('0.0.0.0');
+    expect(config.devLoginOnNetwork).toBe(true);
+  });
+
+  it('does not call a loopback HOST "on the network", even with the opt-in', () => {
+    const config = loadConfig({ ...dev, ALLOW_DEV_LOGIN_ON_NETWORK: 'true' });
+
+    expect(config.devLoginOnNetwork).toBe(false);
+  });
+
+  it.each(['TRUE', 'yes', '1', 'false'])(
+    'rejects ALLOW_DEV_LOGIN_ON_NETWORK=%s, which is not "true"',
+    (value) => {
+      expect(() => loadConfig({ ...dev, ALLOW_DEV_LOGIN_ON_NETWORK: value })).toThrow(
+        /ALLOW_DEV_LOGIN_ON_NETWORK/,
+      );
+    },
+  );
+});
+
 describe('loadConfig in production', () => {
+  it.each(['Production', 'PRODUCTION', ' production '])(
+    'refuses NODE_ENV=%j however it is written',
+    (value) => {
+      expect(() => loadConfig({ ...valid, NODE_ENV: value })).toThrow(
+        'Google sign-in is not implemented; refusing to start in production',
+      );
+    },
+  );
+
   it('refuses to start, because Google sign-in does not exist yet', () => {
     expect(() => loadConfig({ ...valid, NODE_ENV: 'production' })).toThrow(
       'Google sign-in is not implemented; refusing to start in production',

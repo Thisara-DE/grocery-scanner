@@ -2,6 +2,7 @@
 // server at start-up with a message that names the variable, not later with a strange failure.
 
 import { z } from 'zod';
+import { isLoopbackHost } from './auth';
 
 export interface Config {
   port: number;
@@ -19,6 +20,11 @@ export interface Config {
   demo: boolean;
   /** 'off' never asks Open Food Facts about a scan (used by the end-to-end tests). */
   productLookup: 'on' | 'off';
+  /**
+   * True when the development login is open to the network on purpose: DEV_USER_EMAIL is set,
+   * HOST is not this computer, and ALLOW_DEV_LOGIN_ON_NETWORK=true. main.ts warns loudly.
+   */
+  devLoginOnNetwork: boolean;
 }
 
 /** A setting is missing or wrong. The message is written for the person starting the server. */
@@ -80,6 +86,17 @@ function parseDemo(text: string | undefined): boolean {
   return true;
 }
 
+/** Only the exact word "true" opts in, like PANTRY_DEMO. */
+function parseAllowDevLoginOnNetwork(text: string | undefined): boolean {
+  if (text === undefined) return false;
+  if (text !== 'true') {
+    throw new ConfigError(
+      `ALLOW_DEV_LOGIN_ON_NETWORK must be "true" or left unset, but it is "${text}"`,
+    );
+  }
+  return true;
+}
+
 function parseProductLookup(text: string | undefined): 'on' | 'off' {
   if (text === undefined || text === 'on') return 'on';
   if (text === 'off') return 'off';
@@ -89,7 +106,8 @@ function parseProductLookup(text: string | undefined): 'on' | 'off' {
 export function loadConfig(env: NodeJS.ProcessEnv): Config {
   const nodeEnv = valueOf(env, 'NODE_ENV') ?? 'development';
   // Without Google sign-in the only way in is the development login, which must never be public.
-  if (nodeEnv === 'production') {
+  // Compared without regard to case, so "Production" cannot slip past.
+  if (nodeEnv.toLowerCase() === 'production') {
     throw new ConfigError('Google sign-in is not implemented; refusing to start in production');
   }
 
@@ -100,9 +118,22 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     throw new ConfigError(`DEV_USER_EMAIL "${devUserEmail}" is not a valid email`);
   }
 
+  const host = valueOf(env, 'HOST') ?? '127.0.0.1';
+  const allowOnNetwork = parseAllowDevLoginOnNetwork(valueOf(env, 'ALLOW_DEV_LOGIN_ON_NETWORK'));
+  // The development login treats every request as the household, so anyone who can reach the
+  // server could read and change the pantry. Keep it on this computer unless told otherwise.
+  const devLoginOnNetwork = devUserEmail !== undefined && !isLoopbackHost(host);
+  if (devLoginOnNetwork && !allowOnNetwork) {
+    throw new ConfigError(
+      `DEV_USER_EMAIL is set but HOST is "${host}", which other devices can reach. The development ` +
+        'login gives everyone who connects full access to the pantry. Use HOST=127.0.0.1, or set ' +
+        'ALLOW_DEV_LOGIN_ON_NETWORK=true if you accept that',
+    );
+  }
+
   return {
     port: port === undefined ? 3000 : parsePort(port),
-    host: valueOf(env, 'HOST') ?? '127.0.0.1',
+    host,
     dataFile: valueOf(env, 'PANTRY_DATA_FILE') ?? 'data/pantry.json',
     allowlist: parseAllowlist(valueOf(env, 'HOUSEHOLD_ALLOWLIST')),
     devUserEmail: devUserEmail ?? null,
@@ -114,5 +145,6 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     webRoot: valueOf(env, 'WEB_ROOT') ?? 'dist/web',
     demo: parseDemo(valueOf(env, 'PANTRY_DEMO')),
     productLookup: parseProductLookup(valueOf(env, 'PRODUCT_LOOKUP')),
+    devLoginOnNetwork,
   };
 }

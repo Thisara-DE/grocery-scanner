@@ -27,7 +27,7 @@ import { z } from 'zod';
 import { RuleError } from '../domain/apply';
 import { MAX_SCAN_LENGTH } from '../domain/barcode';
 import { CommandSchema } from '../domain/commands';
-import { normalizeEmail, type Authenticator } from './auth';
+import { hostnameOf, normalizeEmail, normalizeHost, type Authenticator } from './auth';
 import type { ProductLookup } from './lookup';
 import { OperationConflictError, type PantryService } from './service';
 
@@ -41,6 +41,13 @@ export interface AppDependencies {
   webRoot?: string;
   /** True when the pantry is demo data. Shown to the web app by `GET /api/health`. */
   demo?: boolean;
+  /**
+   * Hostnames a request may be addressed to ("localhost", "127.0.0.1", "::1", ...). Any other
+   * Host header is refused with 403 before a route runs. Left out, the Host header is not checked.
+   * Used with the development login, so a web page on another site cannot reach the server
+   * through the browser (DNS rebinding).
+   */
+  allowedHosts?: string[];
   /** Fastify logger settings. Off by default, so tests stay quiet. */
   logger?: FastifyServerOptions['logger'];
 }
@@ -107,6 +114,21 @@ export function buildApp(deps: AppDependencies): FastifyInstance {
     if (!allowed.has(normalizeEmail(email))) {
       throw new ApiError(403, 'not_in_household', 'This account is not part of the household');
     }
+  }
+
+  // Registered before the sign-in check, so it also covers public routes and unknown paths.
+  if (deps.allowedHosts !== undefined) {
+    const allowedHosts = new Set(deps.allowedHosts.map(normalizeHost));
+    app.addHook('onRequest', async (request) => {
+      const hostname = hostnameOf(request.headers.host);
+      if (hostname === null || !allowedHosts.has(hostname)) {
+        throw new ApiError(
+          403,
+          'host_not_allowed',
+          'This address is not allowed to use the pantry',
+        );
+      }
+    });
   }
 
   // Everything is guarded unless its route says `config: { public: true }`. The decision uses

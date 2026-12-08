@@ -33,14 +33,32 @@ $env:DEV_USER_EMAIL = 'you@example.com'        # who the server treats you as (d
 Google sign-in is not built yet, so the server refuses to start with `NODE_ENV=production`.
 Optional settings, with their defaults:
 
-| Variable             | Default            | Meaning                                                                 |
-| -------------------- | ------------------ | ----------------------------------------------------------------------- |
-| `PORT`               | `3000`             | The port the server listens on.                                         |
-| `PANTRY_DATA_FILE`   | `data/pantry.json` | Where the pantry is saved.                                              |
-| `WEB_ROOT`           | `dist/web`         | The built app. If the folder is missing the server runs API-only.       |
-| `HOUSEHOLD_TIMEZONE` | this computer's    | Decides what "today" is, e.g. `America/Chicago`.                        |
-| `PRODUCT_LOOKUP`     | `on`               | `off` stops the server asking Open Food Facts about scanned barcodes.   |
-| `PANTRY_DEMO`        | unset              | `true` shows the "Demo data" banner. Set by `npm run demo`, not by you. |
+| Variable                     | Default            | Meaning                                                                 |
+| ---------------------------- | ------------------ | ----------------------------------------------------------------------- |
+| `PORT`                       | `3000`             | The port the server listens on.                                         |
+| `HOST`                       | `127.0.0.1`        | Which network address it listens on. See "Running it" below.            |
+| `PANTRY_DATA_FILE`           | `data/pantry.json` | Where the pantry is saved.                                              |
+| `WEB_ROOT`                   | `dist/web`         | The built app. If the folder is missing the server runs API-only.       |
+| `HOUSEHOLD_TIMEZONE`         | this computer's    | Decides what "today" is, e.g. `America/Chicago`.                        |
+| `PRODUCT_LOOKUP`             | `on`               | `off` stops the server asking Open Food Facts about scanned barcodes.   |
+| `PANTRY_DEMO`                | unset              | `true` shows the "Demo data" banner. Set by `npm run demo`, not by you. |
+| `ALLOW_DEV_LOGIN_ON_NETWORK` | unset              | `true` lets `HOST` be reachable from other devices. See "Running it".   |
+
+## Running it
+
+**This computer only, for now.** Google sign-in does not exist yet, so the only way in is the
+development login (`DEV_USER_EMAIL`), which treats every request as the household. Anyone who can
+reach the server could read and change the pantry. So:
+
+- `HOST` defaults to `127.0.0.1`, which only this computer can reach. Leave it that way.
+- The server refuses to start if `DEV_USER_EMAIL` is set and `HOST` is anything but `127.0.0.1`,
+  `::1` or `localhost`. Setting `ALLOW_DEV_LOGIN_ON_NETWORK=true` overrides that; the server then
+  prints a warning every time it starts. Only do this on a network you trust, and set `HOST` to the
+  computer's own address (for example `192.168.1.20`): with a development login the server also
+  rejects any request whose address in the browser is not `localhost`, `127.0.0.1`, `[::1]` or `HOST`.
+- Phones need HTTPS. Browsers only allow parts of the app (installing it, the camera later) on a
+  secure page, and plain `http://` to another computer does not count as one. Reaching the pantry
+  from a phone has to wait for sign-in and a proper HTTPS address.
 
 ## Use it
 

@@ -35,6 +35,7 @@ interface Options {
   logger?: Parameters<typeof buildApp>[0]['logger'];
   webRoot?: string;
   demo?: boolean;
+  allowedHosts?: string[];
 }
 
 async function startApp(options: Options = {}) {
@@ -48,6 +49,7 @@ async function startApp(options: Options = {}) {
     logger: options.logger,
     webRoot: options.webRoot,
     demo: options.demo,
+    allowedHosts: options.allowedHosts,
   });
   apps.push(app);
   return { app, service };
@@ -73,6 +75,102 @@ describe('GET /api/health', () => {
     const response = await app.inject({ method: 'GET', url: '/api/health' });
 
     expect(response.json()).toEqual({ status: 'ok', demo: true });
+  });
+});
+
+describe('Host header check (development login)', () => {
+  const localhostOnly = ['localhost', '127.0.0.1', '[::1]'];
+
+  it('is 403 host_not_allowed for a request addressed to another name (DNS rebinding)', async () => {
+    const { app } = await startApp({ allowedHosts: localhostOnly });
+
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/pantry',
+      headers: { host: 'evil.example:3000' },
+    });
+
+    expect(response.statusCode).toBe(403);
+    expect(response.json()).toEqual({
+      error: { code: 'host_not_allowed', message: expect.any(String) },
+    });
+  });
+
+  it.each(['localhost:3000', 'LOCALHOST:3000', 'localhost', '127.0.0.1:3000', '[::1]:3000'])(
+    'is 200 for Host: %s',
+    async (host) => {
+      const { app } = await startApp({ allowedHosts: localhostOnly });
+
+      const response = await app.inject({ method: 'GET', url: '/api/pantry', headers: { host } });
+
+      expect(response.statusCode).toBe(200);
+    },
+  );
+
+  it('also allows the configured HOST', async () => {
+    const { app } = await startApp({ allowedHosts: [...localhostOnly, '192.168.1.20'] });
+
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/pantry',
+      headers: { host: '192.168.1.20:3000' },
+    });
+
+    expect(response.statusCode).toBe(200);
+  });
+
+  it.each(['evil.example', 'localhost.evil.example:3000', 'evil.example:3000@localhost', '::1'])(
+    'is 403 for Host: %j',
+    async (host) => {
+      const { app } = await startApp({ allowedHosts: localhostOnly });
+
+      const response = await app.inject({ method: 'GET', url: '/api/pantry', headers: { host } });
+
+      expect(response.statusCode).toBe(403);
+    },
+  );
+
+  it('guards every route, public ones and unknown paths included', async () => {
+    const { app } = await startApp({ allowedHosts: localhostOnly });
+    const headers = { host: 'evil.example:3000' };
+
+    const health = await app.inject({ method: 'GET', url: '/api/health', headers });
+    const missing = await app.inject({ method: 'GET', url: '/nothing-here', headers });
+    const write = await app.inject({
+      method: 'POST',
+      url: '/api/operations',
+      headers,
+      payload: addCommand(1),
+    });
+
+    expect(health.statusCode).toBe(403);
+    expect(missing.statusCode).toBe(403);
+    expect(write.statusCode).toBe(403);
+  });
+
+  it('does not run the command of a request for another host', async () => {
+    const { app, service } = await startApp({ allowedHosts: localhostOnly });
+
+    await app.inject({
+      method: 'POST',
+      url: '/api/operations',
+      headers: { host: 'evil.example' },
+      payload: addCommand(1),
+    });
+
+    expect(service.snapshot().revision).toBe(0);
+  });
+
+  it('checks nothing when no hosts are configured', async () => {
+    const { app } = await startApp();
+
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/pantry',
+      headers: { host: 'evil.example:3000' },
+    });
+
+    expect(response.statusCode).toBe(200);
   });
 });
 

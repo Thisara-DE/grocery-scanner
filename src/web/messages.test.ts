@@ -8,6 +8,7 @@ const API_CODES = [
   'request_too_large',
   'not_signed_in',
   'not_in_household',
+  'host_not_allowed',
   'not_found',
   'operation_id_reused',
   'store_unavailable',

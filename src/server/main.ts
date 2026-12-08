@@ -3,7 +3,7 @@
 
 import { existsSync } from 'node:fs';
 import { buildApp } from './app';
-import { devAuthenticator, signedOutAuthenticator } from './auth';
+import { devAllowedHostnames, devAuthenticator, signedOutAuthenticator } from './auth';
 import { ConfigError, loadConfig } from './config';
 import { FileStore } from './file-store';
 import { createProductLookup } from './lookup';
@@ -46,10 +46,19 @@ async function main(): Promise<void> {
     authenticator:
       config.devUserEmail === null ? signedOutAuthenticator : devAuthenticator(config.devUserEmail),
     allowlist: config.allowlist,
+    // The development login is only for this computer: refuse any other Host header.
+    ...(config.devUserEmail === null ? {} : { allowedHosts: devAllowedHostnames(config.host) }),
     demo: config.demo,
     ...(serveWeb ? { webRoot: config.webRoot } : {}),
     logger: true,
   });
+
+  if (config.devLoginOnNetwork) {
+    console.warn(
+      `WARNING: the development login is open to the network on ${config.host}. Anyone who can ` +
+        'reach this computer can read and change the pantry. Stop the server unless you trust the network.',
+    );
+  }
 
   // Fastify logs "Server listening at <url>" itself once the port is open.
   await app.listen({ host: config.host, port: config.port });
