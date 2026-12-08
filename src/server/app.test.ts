@@ -1,3 +1,4 @@
+import { connect, type AddressInfo } from 'node:net';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
 import { readBarcode } from '../domain/barcode';
@@ -391,3 +392,60 @@ describe('unknown routes', () => {
     expect(response.statusCode).toBe(401);
   });
 });
+
+// The guard must look at the route Fastify matched, not at the raw URL text: the router decodes
+// the path and strips a scheme and host, so a lookalike URL reaches the same route.
+describe('the guard cannot be sidestepped by how the URL is written', () => {
+  const signedOut = () => Promise.resolve(null);
+
+  it('refuses a percent-encoded /api path', async () => {
+    const { app } = await startApp({ authenticator: signedOut });
+
+    const response = await app.inject({ method: 'GET', url: '/%61pi/pantry' });
+
+    expect(response.statusCode).toBe(401);
+  });
+
+  it('refuses a command sent to a percent-encoded /api path, and does not run it', async () => {
+    const { app, service } = await startApp({ authenticator: signedOut });
+
+    const response = await post(app, '/%61pi/operations', addCommand(1));
+
+    expect(response.statusCode).toBe(401);
+    expect(service.snapshot().revision).toBe(0);
+  });
+
+  it('refuses an absolute-form request target sent over a real socket', async () => {
+    const { app } = await startApp({ authenticator: signedOut });
+    await app.listen({ port: 0, host: '127.0.0.1' });
+    const { port } = app.server.address() as AddressInfo;
+
+    const reply = await rawRequest(port, 'GET http://x/api/pantry HTTP/1.1\r\nHost: x\r\n');
+
+    expect(reply).toMatch(/^HTTP\/1\.1 401 /);
+    expect(reply).toContain('not_signed_in');
+    expect(reply).not.toContain('"products"');
+  });
+
+  it('keeps health public, for HEAD as well as GET', async () => {
+    const { app } = await startApp({ authenticator: signedOut });
+
+    const response = await app.inject({ method: 'HEAD', url: '/api/health' });
+
+    expect(response.statusCode).toBe(200);
+  });
+});
+
+/** Sends the request lines as they are (no HTTP client tidies them) and returns the whole reply. */
+function rawRequest(port: number, requestLines: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const socket = connect(port, '127.0.0.1', () =>
+      socket.write(`${requestLines}Connection: close\r\n\r\n`),
+    );
+    let reply = '';
+    socket.setEncoding('utf8');
+    socket.on('data', (chunk: string) => (reply += chunk));
+    socket.on('end', () => resolve(reply));
+    socket.on('error', reject);
+  });
+}

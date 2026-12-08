@@ -34,6 +34,13 @@ export interface AppDependencies {
   logger?: FastifyServerOptions['logger'];
 }
 
+declare module 'fastify' {
+  interface FastifyContextConfig {
+    /** True for a route that needs no sign-in. Left out, the route is guarded. */
+    public?: boolean;
+  }
+}
+
 const BODY_LIMIT_BYTES = 64 * 1024;
 
 /** An error with a known status and code, thrown anywhere in a request and sent by the handler. */
@@ -71,12 +78,6 @@ function describeFirstProblem(
   return field === '' ? message : `${field}: ${message}`;
 }
 
-/** Only paths under /api are guarded; the web app's own files are public. */
-function isApiPath(url: string): boolean {
-  const path = url.split('?')[0] ?? '';
-  return path === '/api' || path.startsWith('/api/');
-}
-
 export function buildApp(deps: AppDependencies): FastifyInstance {
   const app = Fastify({ bodyLimit: BODY_LIMIT_BYTES, logger: deps.logger ?? false });
   app.setValidatorCompiler(validatorCompiler);
@@ -84,11 +85,12 @@ export function buildApp(deps: AppDependencies): FastifyInstance {
 
   const allowed = new Set(deps.allowlist.map(normalizeEmail));
 
-  // Runs before everything else on every /api route except the health check. It also runs for
-  // unknown /api paths, so a stranger cannot tell which paths exist.
+  // Everything is guarded unless its route says `config: { public: true }`. The decision uses
+  // the route Fastify matched, never the URL text: the router decodes the path and strips a
+  // scheme and host, so `/%61pi/pantry` and `http://x/api/pantry` reach the same route as
+  // `/api/pantry`. Unmatched requests are guarded too, so a stranger cannot tell which paths exist.
   app.addHook('onRequest', async (request) => {
-    if (!isApiPath(request.url)) return;
-    if (request.method === 'GET' && request.url.split('?')[0] === '/api/health') return;
+    if (request.routeOptions.config?.public === true) return;
 
     const email = await deps.authenticator(request);
     if (email === null || email.trim() === '') {
@@ -150,7 +152,8 @@ export function buildApp(deps: AppDependencies): FastifyInstance {
 
   const api = app.withTypeProvider<ZodTypeProvider>();
 
-  api.get('/api/health', () => ({ status: 'ok' }));
+  // Fastify also adds a HEAD route for it, with the same config.
+  api.get('/api/health', { config: { public: true } }, () => ({ status: 'ok' }));
 
   api.get('/api/pantry', () => deps.service.snapshot());
 
