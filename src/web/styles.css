@@ -341,10 +341,6 @@ fieldset {
   font-weight: 600;
 }
 
-.confirmation:empty {
-  display: none;
-}
-
 .stock-section {
   margin-top: 1.5rem;
 }

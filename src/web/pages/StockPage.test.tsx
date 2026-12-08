@@ -150,6 +150,18 @@ describe('StockPage: what it shows', () => {
     expect(dates[1]).toHaveTextContent('Read from the barcode');
   });
 
+  it('has its polite status region on the page, empty, before any action runs', async () => {
+    await openPage();
+
+    // Screen readers announce text put into a region that was already there; one that is added
+    // together with its text (or hidden while empty) is often not announced.
+    const status = screen.getByRole('status');
+    expect(status).toBeInTheDocument();
+    expect(status).toBeEmptyDOMElement();
+    expect(status).toBeVisible();
+    expect(postOperation).not.toHaveBeenCalled();
+  });
+
   it('shows "Date unknown" when no date was recorded', async () => {
     getPantry.mockResolvedValue(snapshotFrom([addCommand(1, { dates: [] })]));
     await openPage();
