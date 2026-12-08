@@ -1,0 +1,9 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    // `vite/client` describes what Vite adds to the browser app (importing .css, import.meta.env).
+    "types": ["vite/client"]
+  },
+  "include": ["."],
+  "exclude": []
+}

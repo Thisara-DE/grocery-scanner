@@ -1,17 +1,52 @@
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
+import { VitePWA } from 'vite-plugin-pwa';
 
-// The API server (Fastify) listens on port 3000 in development. Proxying `/api`
-// lets the browser call same-origin URLs, so no CORS setup is needed.
+// The API server (Fastify) listens on PORT (3000 unless set) during development. Proxying `/api`
+// lets the browser call same-origin URLs, so no CORS setup is needed. 127.0.0.1 and not
+// "localhost": on some machines localhost means the IPv6 address, where the server is not listening.
+const apiPort = process.env.PORT?.trim() || '3000';
+
 export default defineConfig({
-  plugins: [react()],
+  plugins: [
+    react(),
+    // Makes the app installable and keeps its own files available offline.
+    VitePWA({
+      // A new version of the app replaces the old one on the next visit, with no prompt.
+      registerType: 'autoUpdate',
+      manifest: {
+        name: 'Pantry',
+        short_name: 'Pantry',
+        description: 'What is in the household pantry',
+        display: 'standalone',
+        start_url: '/',
+        theme_color: '#0b5fa5',
+        background_color: '#ffffff',
+        icons: [
+          { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' },
+          { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png' },
+          {
+            src: '/icons/icon-maskable-512.png',
+            sizes: '512x512',
+            type: 'image/png',
+            purpose: 'maskable',
+          },
+        ],
+      },
+      workbox: {
+        // Only page loads are answered from the cache; /api addresses always go to the server.
+        // There is no runtime caching either, so an API response is never stored.
+        navigateFallbackDenylist: [/^\/api\//],
+      },
+    }),
+  ],
   build: {
     outDir: 'dist/web',
     emptyOutDir: true,
   },
   server: {
     proxy: {
-      '/api': 'http://localhost:3000',
+      '/api': `http://127.0.0.1:${apiPort}`,
     },
   },
 });

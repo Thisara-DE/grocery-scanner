@@ -6,8 +6,17 @@
 //   GET  /api/pantry      the pantry snapshot
 //   POST /api/operations  one command (add, use, recount, undo, ...)
 //   POST /api/lookup      what the pantry knows about a scanned code
+//
+// With a `webRoot` it also serves the built web app from the same address, so the browser needs
+// no CORS setup: the files, and index.html for every page address (the app draws the page).
 
-import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
+import path from 'node:path';
+import fastifyStatic from '@fastify/static';
+import Fastify, {
+  type FastifyInstance,
+  type FastifyRequest,
+  type FastifyServerOptions,
+} from 'fastify';
 import {
   hasZodFastifySchemaValidationErrors,
   serializerCompiler,
@@ -28,8 +37,10 @@ export interface AppDependencies {
   authenticator: Authenticator;
   /** Emails allowed to use the pantry. Compared lower-case and trimmed. */
   allowlist: string[];
-  /** The built web app. Not served yet. */
+  /** Folder with the built web app (`dist/web`). Left out, the server is API-only. */
   webRoot?: string;
+  /** True when the pantry is demo data. Shown to the web app by `GET /api/health`. */
+  demo?: boolean;
   /** Fastify logger settings. Off by default, so tests stay quiet. */
   logger?: FastifyServerOptions['logger'];
 }
@@ -64,6 +75,8 @@ const LookupBodySchema = z.strictObject({
     .refine((text) => text.trim().length > 0, 'Scan is required'),
 });
 
+const NOT_FOUND_MESSAGE = 'There is nothing at this address';
+
 function errorBody(code: string, message: string) {
   return { error: { code, message } };
 }
@@ -85,13 +98,8 @@ export function buildApp(deps: AppDependencies): FastifyInstance {
 
   const allowed = new Set(deps.allowlist.map(normalizeEmail));
 
-  // Everything is guarded unless its route says `config: { public: true }`. The decision uses
-  // the route Fastify matched, never the URL text: the router decodes the path and strips a
-  // scheme and host, so `/%61pi/pantry` and `http://x/api/pantry` reach the same route as
-  // `/api/pantry`. Unmatched requests are guarded too, so a stranger cannot tell which paths exist.
-  app.addHook('onRequest', async (request) => {
-    if (request.routeOptions.config?.public === true) return;
-
+  /** Lets a household member through; throws 401 or 403 for anybody else. */
+  async function requireHousehold(request: FastifyRequest): Promise<void> {
     const email = await deps.authenticator(request);
     if (email === null || email.trim() === '') {
       throw new ApiError(401, 'not_signed_in', 'Sign in to use the pantry');
@@ -99,6 +107,15 @@ export function buildApp(deps: AppDependencies): FastifyInstance {
     if (!allowed.has(normalizeEmail(email))) {
       throw new ApiError(403, 'not_in_household', 'This account is not part of the household');
     }
+  }
+
+  // Everything is guarded unless its route says `config: { public: true }`. The decision uses
+  // the route Fastify matched, never the URL text: the router decodes the path and strips a
+  // scheme and host, so `/%61pi/pantry` and `http://x/api/pantry` reach the same route as
+  // `/api/pantry`. Unmatched requests are guarded too, so a stranger cannot tell which paths exist.
+  app.addHook('onRequest', async (request) => {
+    if (request.routeOptions.config?.public === true) return;
+    await requireHousehold(request);
   });
 
   app.setErrorHandler((error, request, reply) => {
@@ -147,13 +164,16 @@ export function buildApp(deps: AppDependencies): FastifyInstance {
   });
 
   app.setNotFoundHandler((_request, reply) => {
-    return reply.code(404).send(errorBody('not_found', 'There is nothing at this address'));
+    return reply.code(404).send(errorBody('not_found', NOT_FOUND_MESSAGE));
   });
 
   const api = app.withTypeProvider<ZodTypeProvider>();
 
   // Fastify also adds a HEAD route for it, with the same config.
-  api.get('/api/health', { config: { public: true } }, () => ({ status: 'ok' }));
+  api.get('/api/health', { config: { public: true } }, () => ({
+    status: 'ok',
+    demo: deps.demo ?? false,
+  }));
 
   api.get('/api/pantry', () => deps.service.snapshot());
 
@@ -177,5 +197,65 @@ export function buildApp(deps: AppDependencies): FastifyInstance {
     deps.lookup.lookup(request.body.raw, deps.service.snapshot().products),
   );
 
+  if (deps.webRoot !== undefined) serveWebApp(app, path.resolve(deps.webRoot), requireHousehold);
+
   return app;
+}
+
+/** True for a file in the web root's `assets` folder, where Vite puts its hashed files. */
+function isHashedAsset(webRoot: string, filePath: string): boolean {
+  const [firstFolder] = path.relative(webRoot, filePath).split(path.sep);
+  return firstFolder === 'assets';
+}
+
+// Serves the built web app. Its routes are public (the app shell must load before anybody signs
+// in); every /api route stays guarded, and an unknown /api address still gets the guard first.
+function serveWebApp(
+  app: FastifyInstance,
+  webRoot: string,
+  requireHousehold: (request: FastifyRequest) => Promise<void>,
+): void {
+  // A separate scope, so the "public" mark below applies only to the web app's own routes.
+  void app.register(async (web) => {
+    // @fastify/static cannot be given route config, so mark each of its routes public here.
+    web.addHook('onRoute', (route) => {
+      route.config = { ...route.config, public: true };
+    });
+
+    // One exact route per built file, found when the server starts (wildcard: false).
+    await web.register(fastifyStatic, {
+      root: webRoot,
+      wildcard: false,
+      cacheControl: false,
+      // Vite puts a hash in every /assets file name, so a name never changes its content and
+      // may be kept for a year. Everything else (index.html, sw.js, the manifest) is re-checked
+      // every time, so an update reaches the household on its next visit.
+      setHeaders: (reply, filePath) => {
+        reply.header(
+          'cache-control',
+          isHashedAsset(webRoot, filePath) ? 'public, max-age=31536000, immutable' : 'no-cache',
+        );
+      },
+    });
+
+    // Every other GET: a page address the React app draws itself, so it gets index.html.
+    // The path is the one the router matched and decoded, so `/%61pi/x` counts as /api/x.
+    web.get('/*', { config: { public: true } }, async (request, reply) => {
+      const wildcard = (request.params as { '*'?: string })['*'] ?? '';
+      const [firstFolder] = wildcard.split('/').filter((segment) => segment !== '');
+
+      if (firstFolder === 'api') {
+        // Same answer as without a web app: 401 for strangers, 404 for the household.
+        await requireHousehold(request);
+        throw new ApiError(404, 'not_found', NOT_FOUND_MESSAGE);
+      }
+      // A built file that is not there (an old hash) must fail, not come back as a page.
+      if (firstFolder === 'assets') throw new ApiError(404, 'not_found', NOT_FOUND_MESSAGE);
+
+      return reply
+        .header('cache-control', 'no-cache')
+        .type('text/html; charset=utf-8')
+        .sendFile('index.html', webRoot);
+    });
+  });
 }

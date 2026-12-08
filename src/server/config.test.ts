@@ -15,6 +15,9 @@ describe('loadConfig defaults', () => {
       devUserEmail: null,
       timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       nodeEnv: 'development',
+      webRoot: 'dist/web',
+      demo: false,
+      productLookup: 'on',
     });
   });
 
@@ -27,6 +30,9 @@ describe('loadConfig defaults', () => {
       DEV_USER_EMAIL: 'me@example.com',
       HOUSEHOLD_TIMEZONE: 'America/Chicago',
       NODE_ENV: 'test',
+      WEB_ROOT: 'somewhere/web',
+      PANTRY_DEMO: 'true',
+      PRODUCT_LOOKUP: 'off',
     });
 
     expect(config).toEqual({
@@ -37,6 +43,9 @@ describe('loadConfig defaults', () => {
       devUserEmail: 'me@example.com',
       timeZone: 'America/Chicago',
       nodeEnv: 'test',
+      webRoot: 'somewhere/web',
+      demo: true,
+      productLookup: 'off',
     });
   });
 
@@ -85,6 +94,30 @@ describe('loadConfig other variables', () => {
 
   it('rejects a DEV_USER_EMAIL that is not an email address', () => {
     expect(() => loadConfig({ ...valid, DEV_USER_EMAIL: 'nope' })).toThrow(/DEV_USER_EMAIL/);
+  });
+});
+
+describe('loadConfig PANTRY_DEMO, WEB_ROOT and PRODUCT_LOOKUP', () => {
+  it('reads PANTRY_DEMO=true as demo mode and leaves it off when unset or empty', () => {
+    expect(loadConfig({ ...valid, PANTRY_DEMO: 'true' }).demo).toBe(true);
+    expect(loadConfig(valid).demo).toBe(false);
+    expect(loadConfig({ ...valid, PANTRY_DEMO: '' }).demo).toBe(false);
+  });
+
+  it.each(['TRUE', 'yes', '1', 'false'])('rejects PANTRY_DEMO=%s, which is not "true"', (value) => {
+    expect(() => loadConfig({ ...valid, PANTRY_DEMO: value })).toThrow(/PANTRY_DEMO/);
+  });
+
+  it.each(['on', 'off'])('accepts PRODUCT_LOOKUP=%s', (value) => {
+    expect(loadConfig({ ...valid, PRODUCT_LOOKUP: value }).productLookup).toBe(value);
+  });
+
+  it('rejects any other PRODUCT_LOOKUP', () => {
+    expect(() => loadConfig({ ...valid, PRODUCT_LOOKUP: 'maybe' })).toThrow(/PRODUCT_LOOKUP/);
+  });
+
+  it('treats an empty WEB_ROOT as not set', () => {
+    expect(loadConfig({ ...valid, WEB_ROOT: ' ' }).webRoot).toBe('dist/web');
   });
 });
 

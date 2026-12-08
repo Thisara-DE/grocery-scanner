@@ -77,6 +77,17 @@ function postJson<T>(path: string, body: unknown): Promise<T> {
   });
 }
 
+/** What `GET /api/health` says about the server. */
+export interface Health {
+  status: string;
+  /** True when the pantry is demo data, so the app can say so. */
+  demo: boolean;
+}
+
+export function getHealth(): Promise<Health> {
+  return request<Health>('/api/health');
+}
+
 export function getPantry(): Promise<PantrySnapshot> {
   return request<PantrySnapshot>('/api/pantry');
 }

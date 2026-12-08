@@ -1,0 +1,103 @@
+# Pantry
+
+A small web app for the household pantry. Scan a barcode (or type it), enter the quantity and the
+dates printed on the label, and the app keeps count of what is in the pantry. It runs on this
+computer, with no cloud account, and can be installed like an app from the browser.
+
+Project notes, decisions and plans live in the Obsidian vault, not in this folder.
+
+## What you need
+
+- Node.js 22.12 or newer (check with `node --version`).
+- A browser: Chrome or Edge, to install the app.
+
+## Install
+
+Run these once, in PowerShell, in this folder:
+
+```powershell
+npm install
+npx playwright install chromium   # only needed to run the end-to-end tests
+```
+
+## Settings
+
+The server reads its settings from environment variables. In PowerShell, set them for the
+current window before you start it:
+
+```powershell
+$env:HOUSEHOLD_ALLOWLIST = 'you@example.com'   # who may use the pantry, comma separated
+$env:DEV_USER_EMAIL = 'you@example.com'        # who the server treats you as (development login)
+```
+
+Google sign-in is not built yet, so the server refuses to start with `NODE_ENV=production`.
+Optional settings, with their defaults:
+
+| Variable             | Default            | Meaning                                                                 |
+| -------------------- | ------------------ | ----------------------------------------------------------------------- |
+| `PORT`               | `3000`             | The port the server listens on.                                         |
+| `PANTRY_DATA_FILE`   | `data/pantry.json` | Where the pantry is saved.                                              |
+| `WEB_ROOT`           | `dist/web`         | The built app. If the folder is missing the server runs API-only.       |
+| `HOUSEHOLD_TIMEZONE` | this computer's    | Decides what "today" is, e.g. `America/Chicago`.                        |
+| `PRODUCT_LOOKUP`     | `on`               | `off` stops the server asking Open Food Facts about scanned barcodes.   |
+| `PANTRY_DEMO`        | unset              | `true` shows the "Demo data" banner. Set by `npm run demo`, not by you. |
+
+## Use it
+
+**Every day.** Build the app once (and again after any change), then start the server:
+
+```powershell
+npm run build
+npm start
+```
+
+Open <http://127.0.0.1:3000>. To install it, click the install icon in the address bar (Chrome or
+Edge), or use the browser menu and choose "Install Pantry".
+
+**Developing.** `npm run dev` starts the server and the Vite dev server together. Open
+<http://localhost:5173>; Vite sends every `/api` request to the server on `PORT`.
+
+**Trying it with demo data.** `npm run demo` builds the app, writes a small made-up pantry to
+`data/demo.json`, and starts the server on it. A banner on every page says "Demo data". Your
+household pantry is never touched: the demo uses its own file, and the seed script refuses to write
+to any file not named `demo.json`. Run it again to start over with fresh demo data.
+
+## Tests
+
+```powershell
+npm test            # unit and API tests (fast)
+npm run lint        # code style
+npm run typecheck   # TypeScript
+npm run e2e         # end-to-end tests in a real browser (builds the app first)
+```
+
+`npm run e2e` runs the same tests in a desktop browser and in a phone-sized one. It starts its own
+servers on ports 4173 and 4174 with a temporary empty pantry, so it never touches your data.
+
+## Where your data is
+
+Everything is saved in one file: `data/pantry.json`, inside this folder (so inside Dropbox). The
+`data` folder is not part of git. The file is a journal of every change, and the pantry is
+rebuilt from it on start-up.
+
+**Backup:** stop the server, then copy `data/pantry.json` somewhere safe. Copying while the server is
+running can catch the file mid-save, so stop it first. To restore, stop the server and put the
+copy back in place of the file.
+
+If the file is damaged, the server refuses to start and leaves the file as it is.
+
+## Not built yet
+
+These are planned for later and are not in this version:
+
+- the Google workbook and Sheets storage (including formula-injection-safe cell writes)
+- Google sign-in
+- Railway deployment
+- scanning with a phone camera
+- offline drafts
+- a command to correct a date
+- reminders
+- recipes
+- ChatGPT access
+- backup and restore inside the app
+- the D5100 hardware trial

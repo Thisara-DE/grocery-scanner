@@ -129,6 +129,18 @@ button,
   margin: 0;
 }
 
+/* Stays at the top of every page while the server is showing demo data. */
+.demo-banner {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 0.5rem 1rem;
+  border-bottom: 1px solid var(--warning-border);
+  background: var(--warning-background);
+  text-align: center;
+  font-weight: 600;
+}
+
 .product {
   margin-bottom: 1.5rem;
 }

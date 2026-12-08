@@ -1,6 +1,7 @@
 // The page frame and the list of routes.
 
 import { Link, Route, Routes } from 'react-router';
+import { DemoBanner } from './components/DemoBanner';
 import { AddPage } from './pages/AddPage';
 import { PantryPage } from './pages/PantryPage';
 import { StockPage } from './pages/StockPage';
@@ -17,13 +18,16 @@ function NotFoundPage() {
 
 export function App() {
   return (
-    <main>
-      <Routes>
-        <Route path="/" element={<PantryPage />} />
-        <Route path="/add" element={<AddPage />} />
-        <Route path="/stock/:stockId" element={<StockPage />} />
-        <Route path="*" element={<NotFoundPage />} />
-      </Routes>
-    </main>
+    <>
+      <DemoBanner />
+      <main>
+        <Routes>
+          <Route path="/" element={<PantryPage />} />
+          <Route path="/add" element={<AddPage />} />
+          <Route path="/stock/:stockId" element={<StockPage />} />
+          <Route path="*" element={<NotFoundPage />} />
+        </Routes>
+      </main>
+    </>
   );
 }

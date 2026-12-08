@@ -13,6 +13,12 @@ export interface Config {
   devUserEmail: string | null;
   timeZone: string;
   nodeEnv: string;
+  /** Folder holding the built web app. The server serves it only if the folder exists. */
+  webRoot: string;
+  /** True when the data file is demo data: the app shows a banner saying so. */
+  demo: boolean;
+  /** 'off' never asks Open Food Facts about a scan (used by the end-to-end tests). */
+  productLookup: 'on' | 'off';
 }
 
 /** A setting is missing or wrong. The message is written for the person starting the server. */
@@ -65,6 +71,21 @@ function parseTimeZone(text: string): string {
   return text;
 }
 
+/** Only the exact word "true" turns demo mode on, so a typo cannot quietly switch it off or on. */
+function parseDemo(text: string | undefined): boolean {
+  if (text === undefined) return false;
+  if (text !== 'true') {
+    throw new ConfigError(`PANTRY_DEMO must be "true" or left unset, but it is "${text}"`);
+  }
+  return true;
+}
+
+function parseProductLookup(text: string | undefined): 'on' | 'off' {
+  if (text === undefined || text === 'on') return 'on';
+  if (text === 'off') return 'off';
+  throw new ConfigError(`PRODUCT_LOOKUP must be "on" or "off", but it is "${text}"`);
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv): Config {
   const nodeEnv = valueOf(env, 'NODE_ENV') ?? 'development';
   // Without Google sign-in the only way in is the development login, which must never be public.
@@ -90,5 +111,8 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
         ? Intl.DateTimeFormat().resolvedOptions().timeZone
         : parseTimeZone(timeZone),
     nodeEnv,
+    webRoot: valueOf(env, 'WEB_ROOT') ?? 'dist/web',
+    demo: parseDemo(valueOf(env, 'PANTRY_DEMO')),
+    productLookup: parseProductLookup(valueOf(env, 'PRODUCT_LOOKUP')),
   };
 }

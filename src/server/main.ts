@@ -1,11 +1,12 @@
 // Starts the server: reads the settings, opens the pantry file, and listens for requests.
 // Kept thin on purpose; the parts that matter are tested where they live.
 
+import { existsSync } from 'node:fs';
 import { buildApp } from './app';
 import { devAuthenticator, signedOutAuthenticator } from './auth';
 import { ConfigError, loadConfig } from './config';
 import { FileStore } from './file-store';
-import { createProductLookup } from './lookup';
+import { createProductLookup, notAttemptedLookup } from './lookup';
 import { createOpenFoodFactsClient } from './open-food-facts';
 import { PantryService } from './service';
 import { StoreCorruptError } from './store';
@@ -26,15 +27,27 @@ async function main(): Promise<void> {
   );
   await service.init();
 
+  // The built web app is optional: during `npm run dev` Vite serves it, so the server is API-only.
+  const serveWeb = existsSync(config.webRoot);
+  if (!serveWeb) {
+    console.log(`No web app found at ${config.webRoot}: serving the API only (run npm run build).`);
+  }
+
   const app = buildApp({
     service,
-    lookup: createProductLookup(
-      createOpenFoodFactsClient({ fetch: globalThis.fetch, now: Date.now }),
-    ),
+    // PRODUCT_LOOKUP=off keeps scans away from the internet (the end-to-end tests use it).
+    lookup:
+      config.productLookup === 'off'
+        ? notAttemptedLookup()
+        : createProductLookup(
+            createOpenFoodFactsClient({ fetch: globalThis.fetch, now: Date.now }),
+          ),
     // With no DEV_USER_EMAIL nobody is signed in, so every inventory request is refused.
     authenticator:
       config.devUserEmail === null ? signedOutAuthenticator : devAuthenticator(config.devUserEmail),
     allowlist: config.allowlist,
+    demo: config.demo,
+    ...(serveWeb ? { webRoot: config.webRoot } : {}),
     logger: true,
   });
 

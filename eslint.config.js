@@ -15,4 +15,9 @@ export default defineConfig(
   js.configs.recommended,
   tseslint.configs.recommended,
   reactHooks.configs.flat.recommended,
+  {
+    // Plain Node scripts: ESLint does not know Node's globals unless told.
+    files: ['**/*.mjs'],
+    languageOptions: { globals: { Buffer: 'readonly', console: 'readonly' } },
+  },
 );

@@ -1,6 +1,9 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { connect, type AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { readBarcode } from '../domain/barcode';
 import type { ProductRecord } from '../domain/records';
 import { addCommand, consumeCommand, NOW, stk, undoCommand, uuid } from '../domain/test-helpers';
@@ -30,6 +33,8 @@ interface Options {
   authenticator?: Authenticator;
   allowlist?: string[];
   logger?: Parameters<typeof buildApp>[0]['logger'];
+  webRoot?: string;
+  demo?: boolean;
 }
 
 async function startApp(options: Options = {}) {
@@ -41,6 +46,8 @@ async function startApp(options: Options = {}) {
     authenticator: options.authenticator ?? devAuthenticator(ALLOWED),
     allowlist: options.allowlist ?? [ALLOWED],
     logger: options.logger,
+    webRoot: options.webRoot,
+    demo: options.demo,
   });
   apps.push(app);
   return { app, service };
@@ -57,7 +64,15 @@ describe('GET /api/health', () => {
     const response = await app.inject({ method: 'GET', url: '/api/health' });
 
     expect(response.statusCode).toBe(200);
-    expect(response.json()).toEqual({ status: 'ok' });
+    expect(response.json()).toEqual({ status: 'ok', demo: false });
+  });
+
+  it('says whether the server is showing demo data', async () => {
+    const { app } = await startApp({ demo: true });
+
+    const response = await app.inject({ method: 'GET', url: '/api/health' });
+
+    expect(response.json()).toEqual({ status: 'ok', demo: true });
   });
 });
 
@@ -433,6 +448,145 @@ describe('the guard cannot be sidestepped by how the URL is written', () => {
     const response = await app.inject({ method: 'HEAD', url: '/api/health' });
 
     expect(response.statusCode).toBe(200);
+  });
+});
+
+// A small built web app: the files a Vite build leaves in dist/web.
+describe('serving the web app', () => {
+  const signedOut = () => Promise.resolve(null);
+  const HTML = '<!doctype html><title>Pantry fixture</title>';
+  const ASSET = 'console.log("fixture");';
+  let webRoot: string;
+
+  beforeAll(() => {
+    webRoot = mkdtempSync(path.join(tmpdir(), 'pantry-web-'));
+    mkdirSync(path.join(webRoot, 'assets'));
+    writeFileSync(path.join(webRoot, 'index.html'), HTML);
+    writeFileSync(path.join(webRoot, 'sw.js'), '// service worker');
+    writeFileSync(path.join(webRoot, 'assets', 'app-abc123.js'), ASSET);
+  });
+  afterAll(() => rmSync(webRoot, { recursive: true, force: true }));
+
+  it.each(['/', '/add', '/stock/stk_123', '/index.html'])(
+    'sends the page for %s to a signed-out visitor, never cached',
+    async (url) => {
+      const { app } = await startApp({ authenticator: signedOut, webRoot });
+
+      const response = await app.inject({ method: 'GET', url });
+
+      expect(response.statusCode).toBe(200);
+      expect(response.headers['content-type']).toMatch(/^text\/html/);
+      expect(response.headers['cache-control']).toBe('no-cache');
+      expect(response.body).toBe(HTML);
+    },
+  );
+
+  it('sends a built file to a signed-out visitor, cached for a year', async () => {
+    const { app } = await startApp({ authenticator: signedOut, webRoot });
+
+    const response = await app.inject({ method: 'GET', url: '/assets/app-abc123.js' });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.body).toBe(ASSET);
+    expect(response.headers['cache-control']).toBe('public, max-age=31536000, immutable');
+  });
+
+  it('never caches the service worker', async () => {
+    const { app } = await startApp({ authenticator: signedOut, webRoot });
+
+    const response = await app.inject({ method: 'GET', url: '/sw.js' });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['cache-control']).toBe('no-cache');
+  });
+
+  it('answers HEAD for a page too', async () => {
+    const { app } = await startApp({ authenticator: signedOut, webRoot });
+
+    const response = await app.inject({ method: 'HEAD', url: '/add' });
+
+    expect(response.statusCode).toBe(200);
+  });
+
+  it('is 404 JSON, not a page, for a built file that does not exist', async () => {
+    const { app } = await startApp({ authenticator: signedOut, webRoot });
+
+    const response = await app.inject({ method: 'GET', url: '/assets/old-hash.js' });
+
+    expect(response.statusCode).toBe(404);
+    expect(response.json()).toEqual({ error: { code: 'not_found', message: expect.any(String) } });
+  });
+
+  it('does not serve a file from outside the web folder', async () => {
+    const { app } = await startApp({ authenticator: signedOut, webRoot });
+
+    const response = await app.inject({ method: 'GET', url: '/assets/..%2f..%2fsecret.txt' });
+
+    expect(response.statusCode).not.toBe(200);
+    expect(response.body).not.toContain('secret');
+  });
+
+  it('still refuses /api/pantry without a sign-in', async () => {
+    const { app } = await startApp({ authenticator: signedOut, webRoot });
+
+    const response = await app.inject({ method: 'GET', url: '/api/pantry' });
+
+    expect(response.statusCode).toBe(401);
+    expect(response.body).not.toContain('Pantry fixture');
+  });
+
+  it.each(['/%61pi/pantry', '/%61pi/nope', '/api/nope', '/api', '/api/'])(
+    'still refuses %s without a sign-in, with JSON and not the page',
+    async (url) => {
+      const { app } = await startApp({ authenticator: signedOut, webRoot });
+
+      const response = await app.inject({ method: 'GET', url });
+
+      expect(response.statusCode).toBe(401);
+      expect(response.json()).toEqual({
+        error: { code: 'not_signed_in', message: expect.any(String) },
+      });
+    },
+  );
+
+  it.each(['/api/nope', '/%61pi/nope', '/api'])(
+    'answers %s with 404 not_found JSON when signed in, not the page',
+    async (url) => {
+      const { app } = await startApp({ webRoot });
+
+      const response = await app.inject({ method: 'GET', url });
+
+      expect(response.statusCode).toBe(404);
+      expect(response.json()).toEqual({
+        error: { code: 'not_found', message: expect.any(String) },
+      });
+    },
+  );
+
+  it('keeps the API working beside the pages', async () => {
+    const { app } = await startApp({ webRoot });
+
+    const response = await app.inject({ method: 'GET', url: '/api/pantry' });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toHaveProperty('products');
+  });
+
+  it('gives a command sent to a page address the plain 404, not the page', async () => {
+    const { app } = await startApp({ webRoot });
+
+    const response = await post(app, '/add', addCommand(1));
+
+    expect(response.statusCode).toBe(404);
+    expect(response.json()).toEqual({ error: { code: 'not_found', message: expect.any(String) } });
+  });
+
+  it('without a web folder, a page address is still guarded and not found', async () => {
+    const { app: signedOutApp } = await startApp({ authenticator: signedOut });
+    const { app } = await startApp();
+
+    expect((await signedOutApp.inject({ method: 'GET', url: '/' })).statusCode).toBe(401);
+    expect((await app.inject({ method: 'GET', url: '/' })).statusCode).toBe(404);
   });
 });
 
