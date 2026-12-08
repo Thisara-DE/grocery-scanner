@@ -1,4 +1,13 @@
-import type { Gs1Date, Gs1Element, Gs1Field, ReadOptions } from './gs1';
+import {
+  looksLikeElementString,
+  parseDigitalLink,
+  parseElementString,
+  type Gs1Date,
+  type Gs1Element,
+  type Gs1Field,
+  type Gs1Parse,
+  type ReadOptions,
+} from './gs1';
 
 export type BarcodeSyntax =
   | 'upc_a'
@@ -75,12 +84,10 @@ export function expandUpcE(upcE: string): string {
 }
 
 /**
- * Classifies one scanner string. Never throws.
- * Only plain product codes and URLs are recognised so far; `options` is for GS1 parsing later.
+ * Classifies one scanner string: a plain product code, a GS1 element string, a GS1 Digital
+ * Link, some other URL, or unknown. Never throws, and never opens a URL.
  */
 export function readBarcode(raw: string, options?: ReadOptions): BarcodeReading {
-  void options;
-
   if (raw.length > MAX_SCAN_LENGTH) return unrecognised(raw, 'invalid');
 
   const text = withoutTrailingLineBreaks(raw);
@@ -91,8 +98,17 @@ export function readBarcode(raw: string, options?: ReadOptions): BarcodeReading 
     if (reading) return reading;
   }
 
-  // A URL is only recorded as text. It is never opened and never treated as a product.
-  if (isHttpUrl(text)) return { ...unrecognised(raw, 'unparsed'), syntax: 'url' };
+  if (looksLikeElementString(text)) {
+    return gs1Reading(raw, 'gs1_element_string', parseElementString(text, options));
+  }
+
+  if (isHttpUrl(text)) {
+    // A Digital Link carries a GTIN in its path; any other URL is only recorded as text.
+    // Either way the URL is read, never opened.
+    const digitalLink = parseDigitalLink(text, options);
+    if (digitalLink) return gs1Reading(raw, 'gs1_digital_link', digitalLink);
+    return { ...unrecognised(raw, 'unparsed'), syntax: 'url' };
+  }
 
   return unrecognised(raw, 'unparsed');
 }
@@ -127,6 +143,22 @@ function unrecognised(raw: string, parseStatus: 'invalid' | 'unparsed'): Barcode
     lot: null,
     serial: null,
     dates: [],
+  };
+}
+
+function gs1Reading(raw: string, syntax: BarcodeSyntax, parse: Gs1Parse): BarcodeReading {
+  const gtinElement = parse.elements.find((e) => e.ai === '01');
+  return {
+    raw,
+    syntax,
+    scope: parse.gtin14 === null ? 'unknown' : 'global',
+    gtin14: parse.gtin14,
+    check_digit_valid: gtinElement ? gtinElement.status === 'parsed' : null,
+    parse_status: parse.parse_status,
+    elements: parse.elements,
+    lot: parse.lot,
+    serial: parse.serial,
+    dates: parse.dates,
   };
 }
 

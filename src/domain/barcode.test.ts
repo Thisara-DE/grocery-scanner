@@ -1,8 +1,15 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { expandUpcE, isValidCheckDigit, MAX_SCAN_LENGTH, readBarcode } from './barcode';
 
 // Fields every reading has when nothing could be parsed.
 const NO_GS1_DATA = { elements: [], lot: null, serial: null, dates: [] };
+
+// Group separator: the character that ends a variable-length GS1 element.
+const GS = '\x1d';
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe('isValidCheckDigit', () => {
   it('accepts correct GS1 check digits for 8, 12, 13 and 14 digit codes', () => {
@@ -97,6 +104,16 @@ describe('readBarcode: global product codes', () => {
 describe('readBarcode: restricted scope', () => {
   it('flags a UPC-A starting with 2 as restricted, with no GTIN', () => {
     expect(readBarcode('212345678992')).toMatchObject({
+      syntax: 'upc_a',
+      scope: 'restricted',
+      gtin14: null,
+      check_digit_valid: true,
+      parse_status: 'parsed',
+    });
+  });
+
+  it('flags a UPC-A starting with 4 as restricted (it is EAN-13 prefix 04)', () => {
+    expect(readBarcode('412345678903')).toMatchObject({
       syntax: 'upc_a',
       scope: 'restricted',
       gtin14: null,
@@ -248,5 +265,264 @@ describe('readBarcode: everything else', () => {
       syntax: 'unknown',
       parse_status: 'unparsed',
     });
+  });
+});
+
+describe('readBarcode: GS1 element strings', () => {
+  it('reads a message with no separator and calls the lot ambiguous', () => {
+    const raw = '010003600029145217270630' + '10ABC123';
+    const reading = readBarcode(raw, { referenceYear: 2026 });
+
+    expect(reading).toMatchObject({
+      raw,
+      syntax: 'gs1_element_string',
+      scope: 'global',
+      gtin14: '00036000291452',
+      check_digit_valid: true,
+      parse_status: 'ambiguous',
+    });
+    expect(reading.dates).toEqual([
+      {
+        date_kind: 'use_by_or_expiry',
+        raw_encoded_value: '270630',
+        normalized_date: '2027-06-30',
+        precision: 'day',
+      },
+    ]);
+    expect(reading.lot).toEqual({ value: 'ABC123', status: 'ambiguous' });
+    expect(reading.elements.map((e) => e.ai)).toEqual(['01', '17', '10']);
+  });
+
+  it('reads a message with a symbology identifier and a GS as parsed', () => {
+    const reading = readBarcode(']d2010003600029145210ABC123' + GS + '15280300', {
+      referenceYear: 2026,
+    });
+
+    expect(reading.syntax).toBe('gs1_element_string');
+    expect(reading.parse_status).toBe('parsed');
+    expect(reading.lot).toEqual({ value: 'ABC123', status: 'parsed' });
+    expect(reading.dates[0]).toMatchObject({
+      date_kind: 'best_before',
+      normalized_date: '2028-03',
+      precision: 'month',
+    });
+  });
+
+  it('trusts the end of the message when separatorTrusted is set', () => {
+    const reading = readBarcode('0100036000291452' + '10ABC123', { separatorTrusted: true });
+
+    expect(reading.parse_status).toBe('parsed');
+    expect(reading.lot).toEqual({ value: 'ABC123', status: 'parsed' });
+  });
+
+  it('reads a serial number', () => {
+    const reading = readBarcode(`]C1010003600029145221SER99${GS}`);
+
+    expect(reading.serial).toEqual({ value: 'SER99', status: 'parsed' });
+    expect(reading.lot).toBeNull();
+    expect(reading.parse_status).toBe('parsed');
+  });
+
+  it('keeps an element with no dedicated field, such as a weight, in elements', () => {
+    const reading = readBarcode(`]C1010003600029145231030012501727063010LOT1${GS}`, {
+      referenceYear: 2026,
+    });
+
+    expect(reading.elements).toEqual([
+      { ai: '01', raw_value: '00036000291452', status: 'parsed' },
+      { ai: '3103', raw_value: '001250', status: 'parsed' },
+      { ai: '17', raw_value: '270630', status: 'parsed' },
+      { ai: '10', raw_value: 'LOT1', status: 'parsed' },
+    ]);
+    expect(reading.parse_status).toBe('parsed');
+  });
+
+  it('marks an over-length lot ambiguous and keeps all of it', () => {
+    const lot = 'L'.repeat(21);
+    const reading = readBarcode(`]C1010003600029145210${lot}${GS}`);
+
+    expect(reading.lot).toEqual({ value: lot, status: 'ambiguous' });
+    expect(reading.parse_status).toBe('ambiguous');
+    expect(reading.gtin14).toBe('00036000291452');
+  });
+
+  it('reads a message with no AI 01 without a GTIN or scope', () => {
+    const reading = readBarcode(`]C110LOT7${GS}17270630`, { referenceYear: 2026 });
+
+    expect(reading).toMatchObject({
+      syntax: 'gs1_element_string',
+      scope: 'unknown',
+      gtin14: null,
+      check_digit_valid: null,
+      parse_status: 'parsed',
+    });
+    expect(reading.lot?.value).toBe('LOT7');
+  });
+
+  it('rejects a GTIN with a wrong check digit', () => {
+    expect(readBarcode('0100036000291453')).toMatchObject({
+      syntax: 'gs1_element_string',
+      scope: 'unknown',
+      gtin14: null,
+      check_digit_valid: false,
+      parse_status: 'invalid',
+    });
+  });
+
+  it('calls a reading ambiguous when it stops at an unknown AI', () => {
+    expect(readBarcode('0100036000291452' + '99XYZ')).toMatchObject({
+      syntax: 'gs1_element_string',
+      gtin14: '00036000291452',
+      parse_status: 'ambiguous',
+    });
+  });
+
+  it('marks an impossible date invalid without making the reading invalid', () => {
+    const reading = readBarcode(`]C1010003600029145217270230${GS}`);
+
+    expect(reading.dates).toEqual([]);
+    expect(reading.elements[1]).toMatchObject({ ai: '17', status: 'invalid' });
+    expect(reading.gtin14).toBe('00036000291452');
+    expect(reading.parse_status).toBe('ambiguous');
+  });
+
+  it('reads a bare AI 01 element as a GS1 message, not a product code', () => {
+    expect(readBarcode('0100036000291452')).toMatchObject({
+      syntax: 'gs1_element_string',
+      gtin14: '00036000291452',
+      parse_status: 'parsed',
+    });
+  });
+
+  it('ignores a trailing CR/LF but keeps raw', () => {
+    const reading = readBarcode(`]d2010003600029145210ABC${GS}\r\n`);
+
+    expect(reading.raw.endsWith('\r\n')).toBe(true);
+    expect(reading.lot).toEqual({ value: 'ABC', status: 'parsed' });
+  });
+
+  it('treats any text containing GS as an element string', () => {
+    expect(readBarcode(`hello${GS}world`)).toMatchObject({
+      syntax: 'gs1_element_string',
+      gtin14: null,
+      parse_status: 'ambiguous',
+    });
+  });
+
+  it('leaves plain 12 and 14 digit codes alone', () => {
+    expect(readBarcode('00036000291452').syntax).toBe('gtin_14');
+    expect(readBarcode('036000291452').syntax).toBe('upc_a');
+  });
+
+  it('uses the current UTC year when no reference year is given', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2076-03-01T00:00:00Z'));
+
+    expect(readBarcode(`]C1010003600029145217000101${GS}`).dates[0]?.normalized_date).toBe(
+      '2100-01-01',
+    );
+  });
+});
+
+describe('readBarcode: GS1 Digital Link', () => {
+  it('reads a Digital Link with a lot and an expiry date', () => {
+    const reading = readBarcode('https://example.com/01/00036000291452/10/ABC123?17=270630', {
+      referenceYear: 2026,
+    });
+
+    expect(reading).toMatchObject({
+      syntax: 'gs1_digital_link',
+      scope: 'global',
+      gtin14: '00036000291452',
+      check_digit_valid: true,
+      parse_status: 'parsed',
+    });
+    expect(reading.lot).toEqual({ value: 'ABC123', status: 'parsed' });
+    expect(reading.dates[0]?.normalized_date).toBe('2027-06-30');
+  });
+
+  it('reads a serial from the path', () => {
+    const reading = readBarcode('https://example.com/01/00036000291452/21/SN42');
+
+    expect(reading.syntax).toBe('gs1_digital_link');
+    expect(reading.serial).toEqual({ value: 'SN42', status: 'parsed' });
+  });
+
+  it('reads a Digital Link with no query string', () => {
+    expect(readBarcode('http://example.com/01/00036000291452')).toMatchObject({
+      syntax: 'gs1_digital_link',
+      gtin14: '00036000291452',
+      parse_status: 'parsed',
+      dates: [],
+      lot: null,
+    });
+  });
+
+  it('rejects a Digital Link whose GTIN has a wrong check digit', () => {
+    expect(readBarcode('https://example.com/01/00036000291453')).toMatchObject({
+      syntax: 'gs1_digital_link',
+      scope: 'unknown',
+      gtin14: null,
+      check_digit_valid: false,
+      parse_status: 'invalid',
+    });
+  });
+
+  it('keeps a plain marketing URL as a url', () => {
+    expect(readBarcode('https://example.com/promo?utm_source=pack&17=270630')).toMatchObject({
+      syntax: 'url',
+      gtin14: null,
+      parse_status: 'unparsed',
+      ...NO_GS1_DATA,
+    });
+  });
+
+  it('keeps a URL without a /01/<digits> segment as a url', () => {
+    expect(readBarcode('https://example.com/01/about')).toMatchObject({ syntax: 'url' });
+    expect(readBarcode('https://example.com/?01=00036000291452')).toMatchObject({ syntax: 'url' });
+  });
+});
+
+describe('readBarcode: never throws', () => {
+  it('survives awkward input', () => {
+    const inputs = [
+      GS,
+      `${GS}${GS}${GS}`,
+      ']',
+      ']C1',
+      ']C1' + GS,
+      '01',
+      '01' + '9'.repeat(14),
+      '01' + '9'.repeat(100),
+      `0100036000291452${GS}`,
+      `0100036000291452${GS}${GS}10`,
+      '3103',
+      'https://example.com/01/',
+      'https://example.com/01/00036000291452/10/%',
+      'https://example.com/01/00036000291452/10/%E0%A4%A',
+      'https://example.com/01/00036000291452?17=%',
+      'https://example.com/01/00036000291452/10/' + 'A'.repeat(MAX_SCAN_LENGTH),
+      'https://[::1/01/00036000291452',
+      'http://%/01/00036000291452',
+      '\u0000\ud800',
+    ];
+    for (const input of inputs) {
+      expect(() => readBarcode(input)).not.toThrow();
+    }
+  });
+
+  it('survives pseudo-random strings from a GS1-flavoured alphabet', () => {
+    const pieces = ['0', '1', '7', '9', '3', '10', '17', '01', GS, ']C1', 'A', '/', '%', '?', '='];
+    // A tiny seeded generator keeps the test repeatable.
+    let seed = 12345;
+    const next = (n: number) => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return seed % n;
+    };
+    for (let i = 0; i < 2000; i++) {
+      let text = next(2) === 0 ? 'https://x.example/01/' : '';
+      for (let j = next(40); j > 0; j--) text += pieces[next(pieces.length)];
+      expect(() => readBarcode(text, { referenceYear: 2026 })).not.toThrow();
+    }
   });
 });
