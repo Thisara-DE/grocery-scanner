@@ -3,16 +3,21 @@
 
 import { isValidCheckDigit, type ParseStatus } from './barcode';
 
-export type DateKind =
-  | 'manufactured'
-  | 'packed'
-  | 'best_before'
-  | 'sell_by'
-  | 'use_by'
-  | 'expiry'
-  | 'use_by_or_expiry'
-  | 'other';
-export type DatePrecision = 'day' | 'month' | 'year';
+// The lists are the source of truth; the command schemas build their Zod enums from them,
+// so a new value is added in one place only.
+export const DATE_KIND_VALUES = [
+  'manufactured',
+  'packed',
+  'best_before',
+  'sell_by',
+  'use_by',
+  'expiry',
+  'use_by_or_expiry',
+  'other',
+] as const;
+export type DateKind = (typeof DATE_KIND_VALUES)[number];
+export const DATE_PRECISION_VALUES = ['day', 'month', 'year'] as const;
+export type DatePrecision = (typeof DATE_PRECISION_VALUES)[number];
 export interface Gs1Element {
   ai: string;
   raw_value: string;
