@@ -313,3 +313,58 @@ fieldset {
   margin: 0;
   font-weight: 600;
 }
+
+/* The stock page. */
+.stock-quantity {
+  margin: 0 0 0.5rem;
+  font-size: 1.2rem;
+  font-weight: 600;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.25rem 1rem;
+  margin: 0 0 1rem;
+}
+
+.facts dt {
+  color: var(--muted);
+}
+
+.facts dd {
+  margin: 0;
+}
+
+.confirmation {
+  margin: 0;
+  font-weight: 600;
+}
+
+.confirmation:empty {
+  display: none;
+}
+
+.stock-section {
+  margin-top: 1.5rem;
+}
+
+.history {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.history li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  padding: 0.25rem 0;
+  border-bottom: 1px solid var(--border);
+}
+
+/* A scan can be one long unbroken string, so it must wrap instead of widening the page. */
+.scans code {
+  overflow-wrap: anywhere;
+}

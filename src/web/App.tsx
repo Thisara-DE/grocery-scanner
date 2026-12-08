@@ -1,8 +1,9 @@
-// The page frame and the list of routes. The stock page (/stock/:stockId) is added here when it is built.
+// The page frame and the list of routes.
 
 import { Link, Route, Routes } from 'react-router';
 import { AddPage } from './pages/AddPage';
 import { PantryPage } from './pages/PantryPage';
+import { StockPage } from './pages/StockPage';
 
 function NotFoundPage() {
   return (
@@ -20,6 +21,7 @@ export function App() {
       <Routes>
         <Route path="/" element={<PantryPage />} />
         <Route path="/add" element={<AddPage />} />
+        <Route path="/stock/:stockId" element={<StockPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Routes>
     </main>

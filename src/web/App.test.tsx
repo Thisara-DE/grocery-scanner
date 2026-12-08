@@ -38,6 +38,13 @@ describe('App routes', () => {
     expect(screen.getByRole('link', { name: 'Back to the pantry' })).toHaveAttribute('href', '/');
   });
 
+  it('shows the stock page at /stock/:stockId', async () => {
+    renderAt('/stock/stk_missing');
+
+    expect(await screen.findByText('This stock entry was not found')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Back to the pantry' })).toHaveAttribute('href', '/');
+  });
+
   it('shows "Page not found" with a link home for any other address', () => {
     renderAt('/nowhere');
 
