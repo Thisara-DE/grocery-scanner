@@ -5,7 +5,8 @@ import { buildApp } from './app';
 import { devAuthenticator, signedOutAuthenticator } from './auth';
 import { ConfigError, loadConfig } from './config';
 import { FileStore } from './file-store';
-import { notAttemptedLookup } from './lookup';
+import { createProductLookup } from './lookup';
+import { createOpenFoodFactsClient } from './open-food-facts';
 import { PantryService } from './service';
 import { StoreCorruptError } from './store';
 
@@ -27,7 +28,9 @@ async function main(): Promise<void> {
 
   const app = buildApp({
     service,
-    lookup: notAttemptedLookup(),
+    lookup: createProductLookup(
+      createOpenFoodFactsClient({ fetch: globalThis.fetch, now: Date.now }),
+    ),
     // With no DEV_USER_EMAIL nobody is signed in, so every inventory request is refused.
     authenticator:
       config.devUserEmail === null ? signedOutAuthenticator : devAuthenticator(config.devUserEmail),

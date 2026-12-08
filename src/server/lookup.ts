@@ -1,6 +1,5 @@
 // Turns a scan into what the pantry knows about it: a household product, a catalog suggestion,
-// or nothing. This file holds the shapes the API returns; the real catalog lookup arrives later
-// and is added here, next to them.
+// or nothing. A suggestion only pre-fills the add form; the server never saves it.
 
 import { readBarcode, type BarcodeReading } from '../domain/barcode';
 import type { ProductRecord } from '../domain/records';
@@ -29,7 +28,21 @@ export interface ProductLookup {
   lookup(raw: string, products: ProductRecord[]): Promise<LookupResult>;
 }
 
-/** Reads the barcode and looks nothing up. The stand-in until the catalog lookup exists. */
+/** An outside catalog. `find` answers null for "not in the catalog". */
+export interface CatalogClient {
+  /** @throws CatalogUnavailableError when the catalog cannot be asked or its answer cannot be used. */
+  find(code: string): Promise<CatalogSuggestion | null>;
+}
+
+/** The catalog could not give an answer (network, timeout, rate limit, bad response). */
+export class CatalogUnavailableError extends Error {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = 'CatalogUnavailableError';
+  }
+}
+
+/** Reads the barcode and looks nothing up. Used by tests that do not care about the catalog. */
 export function notAttemptedLookup(): ProductLookup {
   return {
     lookup: (raw) =>
@@ -39,5 +52,39 @@ export function notAttemptedLookup(): ProductLookup {
         product: null,
         suggestion: null,
       }),
+  };
+}
+
+/**
+ * Household products first (no network), then the catalog, and only for a global code: a
+ * restricted or unreadable scan is never sent to an outside service. Never throws.
+ */
+export function createProductLookup(catalog: CatalogClient): ProductLookup {
+  return {
+    async lookup(raw, products) {
+      const reading = readBarcode(raw);
+      const gtin14 = reading.gtin14;
+      const result = (
+        status: LookupResult['status'],
+        product: ProductRecord | null = null,
+        suggestion: CatalogSuggestion | null = null,
+      ): LookupResult => ({ reading, status, product, suggestion });
+
+      if (reading.scope !== 'global' || gtin14 === null || gtin14 === '') {
+        return result('not_attempted');
+      }
+
+      // A product saved without a code has an empty gtin14, so it can never match here.
+      const mine = products.find((product) => product.gtin14 !== '' && product.gtin14 === gtin14);
+      if (mine) return result('household', mine);
+
+      try {
+        const suggestion = await catalog.find(gtin14);
+        return suggestion ? result('catalog', null, suggestion) : result('not_found');
+      } catch {
+        // Whatever went wrong, the scan itself still works: the user can fill the form by hand.
+        return result('unavailable');
+      }
+    },
   };
 }
