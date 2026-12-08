@@ -1,0 +1,99 @@
+{
+  "Products": [
+    "product_id",
+    "gtin14",
+    "original_barcode",
+    "barcode_scope",
+    "name",
+    "brand",
+    "variant",
+    "category",
+    "ingredient_key",
+    "food_form",
+    "net_quantity",
+    "net_unit",
+    "drained_quantity",
+    "drained_unit",
+    "units_per_pack",
+    "ingredients_text",
+    "allergens",
+    "nutrition_json",
+    "storage_instructions",
+    "source_type",
+    "source_ref",
+    "verified_at"
+  ],
+  "Stock": [
+    "stock_id",
+    "product_id",
+    "manufacturer_lot",
+    "serial",
+    "location",
+    "purchase_date",
+    "retailer",
+    "purchase_price",
+    "currency",
+    "package_count",
+    "condition",
+    "stock_state",
+    "last_counted_at",
+    "created_at"
+  ],
+  "Dates": [
+    "date_id",
+    "stock_id",
+    "date_kind",
+    "raw_label_text",
+    "raw_encoded_value",
+    "normalized_date",
+    "precision",
+    "source_type",
+    "source_ref",
+    "verification_state",
+    "recorded_at"
+  ],
+  "Movements": [
+    "movement_id",
+    "operation_id",
+    "stock_id",
+    "action",
+    "quantity_delta",
+    "occurred_at",
+    "reason",
+    "reverses_movement_id"
+  ],
+  "Scans": [
+    "scan_id",
+    "operation_id",
+    "stock_id",
+    "captured_at",
+    "raw_received_text",
+    "detected_syntax",
+    "parsed_ai_json",
+    "parse_status",
+    "device_profile"
+  ],
+  "Attributes": [
+    "observation_id",
+    "entity_type",
+    "entity_id",
+    "field_name",
+    "raw_value",
+    "normalized_value",
+    "unit",
+    "source_type",
+    "source_ref",
+    "recorded_at"
+  ],
+  "Operations": [
+    "operation_id",
+    "action",
+    "occurred_at",
+    "payload_json"
+  ],
+  "Settings": [
+    "key",
+    "value",
+    "description"
+  ]
+}
