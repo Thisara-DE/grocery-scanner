@@ -160,3 +160,24 @@ describe('createProductLookup: codes that are never sent out', () => {
     expect(findFake).not.toHaveBeenCalled();
   });
 });
+
+describe('createProductLookup with no catalog (PRODUCT_LOOKUP=off)', () => {
+  it('still finds a household product, and an unknown code is not_attempted, with no network', async () => {
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+    const lookup = createProductLookup(null);
+    const mine = householdProduct({});
+
+    const known = await lookup.lookup(CHICKPEAS, [mine]);
+    const unknown = await lookup.lookup(CHICKPEAS, []);
+
+    expect(known.status).toBe('household');
+    expect(known.product).toBe(mine);
+    expect(unknown.status).toBe('not_attempted');
+    expect(unknown.product).toBeNull();
+    expect(unknown.suggestion).toBeNull();
+    expect(unknown.reading.gtin14).toBe(CHICKPEAS_GTIN14);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  });
+});

@@ -30,14 +30,26 @@ async function scan(page: Page, code: string): Promise<void> {
 }
 
 /**
- * Adds one lot on the add page: scans the code, names the product, fills in quantity and best
- * before month, and confirms. Waits until the page says it saved.
+ * Adds one lot on the add page: scans the code, names the product (unless it is a repeat of one
+ * already added), fills in quantity and best before month, and confirms. Waits until the page
+ * says it saved.
  */
-async function addLot(page: Page, name: string, barcode: string, lot: Lot): Promise<void> {
+async function addLot(
+  page: Page,
+  name: string,
+  barcode: string,
+  lot: Lot,
+  isRepeat: boolean,
+): Promise<void> {
   await scan(page, barcode);
-  // The e2e server looks nothing up (PRODUCT_LOOKUP=off), so the page asks for the name on every
-  // scan. The server still joins a repeat of the same barcode to the product it already has.
-  await page.getByLabel('Name', { exact: true }).fill(name);
+  if (isRepeat) {
+    // The household already has this product, so the page names it and asks for no name.
+    await expect(page.getByText('Already in your pantry list')).toBeVisible();
+    await expect(page.getByLabel('Name', { exact: true })).toHaveCount(0);
+  } else {
+    // The e2e server has no catalog (PRODUCT_LOOKUP=off), so a new product is named by hand.
+    await page.getByLabel('Name', { exact: true }).fill(name);
+  }
 
   await page.getByLabel('Quantity', { exact: true }).fill(String(lot.quantity));
   await page.getByRole('button', { name: 'Add a date' }).click();
@@ -56,8 +68,8 @@ async function addLot(page: Page, name: string, barcode: string, lot: Lot): Prom
 async function addTwoLots(page: Page, name: string, barcode: string): Promise<void> {
   await page.goto('/add');
   await page.getByLabel('Location', { exact: true }).fill('Pantry');
-  await addLot(page, name, barcode, { quantity: 2, ...JUNE_2027 });
-  await addLot(page, name, barcode, { quantity: 3, ...MARCH_2028 });
+  await addLot(page, name, barcode, { quantity: 2, ...JUNE_2027 }, false);
+  await addLot(page, name, barcode, { quantity: 3, ...MARCH_2028 }, true);
 }
 
 /** The pantry page's block for one product. */

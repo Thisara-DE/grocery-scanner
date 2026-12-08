@@ -58,8 +58,10 @@ export function notAttemptedLookup(): ProductLookup {
 /**
  * Household products first (no network), then the catalog, and only for a global code: a
  * restricted or unreadable scan is never sent to an outside service. Never throws.
+ * With `catalog` null (no outside catalog, e.g. no internet) only the household list is used,
+ * and a code it does not know is reported as not attempted.
  */
-export function createProductLookup(catalog: CatalogClient): ProductLookup {
+export function createProductLookup(catalog: CatalogClient | null): ProductLookup {
   return {
     async lookup(raw, products) {
       const reading = readBarcode(raw);
@@ -77,6 +79,8 @@ export function createProductLookup(catalog: CatalogClient): ProductLookup {
       // A product saved without a code has an empty gtin14, so it can never match here.
       const mine = products.find((product) => product.gtin14 !== '' && product.gtin14 === gtin14);
       if (mine) return result('household', mine);
+
+      if (catalog === null) return result('not_attempted');
 
       try {
         const suggestion = await catalog.find(gtin14);

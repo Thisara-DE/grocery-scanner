@@ -6,7 +6,7 @@ import { buildApp } from './app';
 import { devAuthenticator, signedOutAuthenticator } from './auth';
 import { ConfigError, loadConfig } from './config';
 import { FileStore } from './file-store';
-import { createProductLookup, notAttemptedLookup } from './lookup';
+import { createProductLookup } from './lookup';
 import { createOpenFoodFactsClient } from './open-food-facts';
 import { PantryService } from './service';
 import { StoreCorruptError } from './store';
@@ -35,13 +35,13 @@ async function main(): Promise<void> {
 
   const app = buildApp({
     service,
-    // PRODUCT_LOOKUP=off keeps scans away from the internet (the end-to-end tests use it).
-    lookup:
+    // PRODUCT_LOOKUP=off keeps scans away from the internet (the end-to-end tests use it). The
+    // household's own products are still recognised; only the public catalog is skipped.
+    lookup: createProductLookup(
       config.productLookup === 'off'
-        ? notAttemptedLookup()
-        : createProductLookup(
-            createOpenFoodFactsClient({ fetch: globalThis.fetch, now: Date.now }),
-          ),
+        ? null
+        : createOpenFoodFactsClient({ fetch: globalThis.fetch, now: Date.now }),
+    ),
     // With no DEV_USER_EMAIL nobody is signed in, so every inventory request is refused.
     authenticator:
       config.devUserEmail === null ? signedOutAuthenticator : devAuthenticator(config.devUserEmail),
