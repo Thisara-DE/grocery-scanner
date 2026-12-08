@@ -124,9 +124,12 @@ export function emptyState(): PantryState {
   };
 }
 
-// The column order of each tab, as in schema.json. Typing each list as keys of its interface
-// means a column that is not a field fails to compile; records.test.ts checks the other way
-// round (a field that is not a column) and the match with schema.json itself.
+// The column order of each tab, as in schema.json. Two compile-time checks keep these lists and
+// the interfaces in step, in both directions:
+// - `satisfies` below: every listed column is a field of its interface;
+// - `RecordColumnsAreComplete` after the list: every field of an interface is listed.
+// A column listed twice is not caught by the compiler; records.test.ts catches it, and also
+// checks the order and the match with schema.json itself.
 export const RECORD_COLUMNS = {
   Products: [
     'product_id',
@@ -224,3 +227,23 @@ export const RECORD_COLUMNS = {
   Attributes: readonly (keyof AttributeRecord)[];
   Operations: readonly (keyof OperationRecord)[];
 };
+
+// The fields of `Fields` that the column list `Columns` leaves out.
+type MissingColumns<Fields, Columns extends readonly string[]> = Exclude<
+  keyof Fields,
+  Columns[number]
+>;
+// Compiles only when `Missing` is `never`, that is, when nothing is missing.
+type AssertNothingMissing<Missing extends never> = Missing;
+
+// Add a field to an interface without listing it above and this type stops compiling.
+// It is exported only so that the linter does not flag it as unused; nothing imports it.
+export type RecordColumnsAreComplete = [
+  AssertNothingMissing<MissingColumns<ProductRecord, typeof RECORD_COLUMNS.Products>>,
+  AssertNothingMissing<MissingColumns<StockRecord, typeof RECORD_COLUMNS.Stock>>,
+  AssertNothingMissing<MissingColumns<DateRecord, typeof RECORD_COLUMNS.Dates>>,
+  AssertNothingMissing<MissingColumns<MovementRecord, typeof RECORD_COLUMNS.Movements>>,
+  AssertNothingMissing<MissingColumns<ScanRecord, typeof RECORD_COLUMNS.Scans>>,
+  AssertNothingMissing<MissingColumns<AttributeRecord, typeof RECORD_COLUMNS.Attributes>>,
+  AssertNothingMissing<MissingColumns<OperationRecord, typeof RECORD_COLUMNS.Operations>>,
+];
