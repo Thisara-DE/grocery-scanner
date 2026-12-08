@@ -1,0 +1,178 @@
+// The HTTP API. It checks who is asking, checks the request body, hands the work to the
+// PantryService, and turns every failure into the same JSON shape: { error: { code, message } }.
+//
+// Routes:
+//   GET  /api/health      no sign-in needed
+//   GET  /api/pantry      the pantry snapshot
+//   POST /api/operations  one command (add, use, recount, undo, ...)
+//   POST /api/lookup      what the pantry knows about a scanned code
+
+import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
+import {
+  hasZodFastifySchemaValidationErrors,
+  serializerCompiler,
+  validatorCompiler,
+  type ZodTypeProvider,
+} from '@fastify/type-provider-zod';
+import { z } from 'zod';
+import { RuleError } from '../domain/apply';
+import { MAX_SCAN_LENGTH } from '../domain/barcode';
+import { CommandSchema } from '../domain/commands';
+import { normalizeEmail, type Authenticator } from './auth';
+import type { ProductLookup } from './lookup';
+import { OperationConflictError, type PantryService } from './service';
+
+export interface AppDependencies {
+  service: PantryService;
+  lookup: ProductLookup;
+  authenticator: Authenticator;
+  /** Emails allowed to use the pantry. Compared lower-case and trimmed. */
+  allowlist: string[];
+  /** The built web app. Not served yet. */
+  webRoot?: string;
+  /** Fastify logger settings. Off by default, so tests stay quiet. */
+  logger?: FastifyServerOptions['logger'];
+}
+
+const BODY_LIMIT_BYTES = 64 * 1024;
+
+/** An error with a known status and code, thrown anywhere in a request and sent by the handler. */
+class ApiError extends Error {
+  constructor(
+    readonly statusCode: number,
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
+// The scan is kept exactly as received (no trimming), but it must hold something other than
+// spaces. The limit is the same one the commands use.
+const LookupBodySchema = z.strictObject({
+  raw: z
+    .string({ error: 'Scan must be text' })
+    .max(MAX_SCAN_LENGTH, `Scan must be ${MAX_SCAN_LENGTH} characters or fewer`)
+    .refine((text) => text.trim().length > 0, 'Scan is required'),
+});
+
+function errorBody(code: string, message: string) {
+  return { error: { code, message } };
+}
+
+/** "quantity: Quantity must be a whole number from 1 to 999", from the first Zod problem. */
+function describeFirstProblem(
+  problems: readonly { instancePath: string; message?: string }[],
+): string {
+  const first = problems[0];
+  const field = (first?.instancePath ?? '').split('/').filter(Boolean).join('.');
+  const message = first?.message ?? 'The request is not valid';
+  return field === '' ? message : `${field}: ${message}`;
+}
+
+/** Only paths under /api are guarded; the web app's own files are public. */
+function isApiPath(url: string): boolean {
+  const path = url.split('?')[0] ?? '';
+  return path === '/api' || path.startsWith('/api/');
+}
+
+export function buildApp(deps: AppDependencies): FastifyInstance {
+  const app = Fastify({ bodyLimit: BODY_LIMIT_BYTES, logger: deps.logger ?? false });
+  app.setValidatorCompiler(validatorCompiler);
+  app.setSerializerCompiler(serializerCompiler);
+
+  const allowed = new Set(deps.allowlist.map(normalizeEmail));
+
+  // Runs before everything else on every /api route except the health check. It also runs for
+  // unknown /api paths, so a stranger cannot tell which paths exist.
+  app.addHook('onRequest', async (request) => {
+    if (!isApiPath(request.url)) return;
+    if (request.method === 'GET' && request.url.split('?')[0] === '/api/health') return;
+
+    const email = await deps.authenticator(request);
+    if (email === null || email.trim() === '') {
+      throw new ApiError(401, 'not_signed_in', 'Sign in to use the pantry');
+    }
+    if (!allowed.has(normalizeEmail(email))) {
+      throw new ApiError(403, 'not_in_household', 'This account is not part of the household');
+    }
+  });
+
+  app.setErrorHandler((error, request, reply) => {
+    if (error instanceof ApiError) {
+      return reply.code(error.statusCode).send(errorBody(error.code, error.message));
+    }
+    if (hasZodFastifySchemaValidationErrors(error)) {
+      return reply
+        .code(400)
+        .send(errorBody('invalid_request', describeFirstProblem(error.validation)));
+    }
+    if (error instanceof RuleError) {
+      return reply.code(422).send(errorBody(error.code, error.message));
+    }
+    if (error instanceof OperationConflictError) {
+      return reply
+        .code(409)
+        .send(
+          errorBody(
+            'operation_id_reused',
+            'This operation id was already used for a different change',
+          ),
+        );
+    }
+
+    // Errors Fastify raises itself while reading the request (bad JSON, body too big, ...).
+    const fastifyCode = (error as { code?: unknown }).code;
+    const statusCode = (error as { statusCode?: unknown }).statusCode;
+    if (fastifyCode === 'FST_ERR_CTP_BODY_TOO_LARGE') {
+      return reply
+        .code(413)
+        .send(errorBody('request_too_large', 'The request is larger than 64 KB'));
+    }
+    if (typeof statusCode === 'number' && statusCode >= 400 && statusCode < 500) {
+      const message =
+        fastifyCode === 'FST_ERR_CTP_INVALID_JSON_BODY' ||
+        fastifyCode === 'FST_ERR_CTP_EMPTY_JSON_BODY'
+          ? 'The request body must be valid JSON'
+          : 'The request could not be read';
+      return reply.code(400).send(errorBody('invalid_request', message));
+    }
+
+    // Anything else is our bug. The details go to the log, never to the client.
+    request.log.error(error);
+    return reply.code(500).send(errorBody('internal_error', 'Something went wrong on the server'));
+  });
+
+  app.setNotFoundHandler((_request, reply) => {
+    return reply.code(404).send(errorBody('not_found', 'There is nothing at this address'));
+  });
+
+  const api = app.withTypeProvider<ZodTypeProvider>();
+
+  api.get('/api/health', () => ({ status: 'ok' }));
+
+  api.get('/api/pantry', () => deps.service.snapshot());
+
+  api.post('/api/operations', { schema: { body: CommandSchema } }, async (request) => {
+    try {
+      return await deps.service.execute(request.body);
+    } catch (error) {
+      // Rule and conflict errors are answers to the caller; the error handler sends them.
+      if (error instanceof RuleError || error instanceof OperationConflictError) throw error;
+      // Everything else came from saving: the one thing execute does that can fail.
+      request.log.error(error);
+      throw new ApiError(
+        503,
+        'store_unavailable',
+        'The pantry could not be saved. Nothing was changed; try again in a moment',
+      );
+    }
+  });
+
+  api.post('/api/lookup', { schema: { body: LookupBodySchema } }, (request) =>
+    deps.lookup.lookup(request.body.raw, deps.service.snapshot().products),
+  );
+
+  return app;
+}
