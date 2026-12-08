@@ -1,0 +1,8 @@
+dist
+node_modules
+.superpowers
+data
+test-results
+playwright-report
+package-lock.json
+schema.json

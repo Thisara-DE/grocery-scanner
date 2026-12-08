@@ -1,0 +1,3 @@
+#!/bin/sh
+# Runs before every commit; a failing step blocks the commit.
+npm run lint && npm run typecheck && npm test
