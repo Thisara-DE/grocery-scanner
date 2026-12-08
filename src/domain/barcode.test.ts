@@ -142,6 +142,45 @@ describe('readBarcode: restricted scope', () => {
       gtin14: null,
     });
   });
+
+  // The same store-only numbers, zero-padded to 14 digits (F1): padding must not turn them
+  // into global identifiers, whatever length they arrive in.
+  it.each([
+    ['00212345678992', 'UPC-A 212345678992'],
+    ['00000020123451', 'EAN-8 20123451'],
+    ['00000000000017', 'EAN-8 00000017'],
+  ])('flags the 14-digit form %s (%s) as restricted, with no GTIN', (code) => {
+    expect(readBarcode(code)).toMatchObject({
+      syntax: 'gtin_14',
+      scope: 'restricted',
+      gtin14: null,
+      check_digit_valid: true,
+      parse_status: 'parsed',
+    });
+  });
+
+  it('flags a padded restricted EAN-8 inside GS1 AI 01 as restricted', () => {
+    expect(readBarcode('0100000020123451')).toMatchObject({
+      syntax: 'gs1_element_string',
+      scope: 'restricted',
+      gtin14: null,
+    });
+  });
+
+  it('keeps a 14-digit code global when its indicator digit is not 0', () => {
+    expect(readBarcode('10212345678999')).toMatchObject({
+      syntax: 'gtin_14',
+      scope: 'global',
+      gtin14: '10212345678999',
+    });
+  });
+
+  it('keeps an ordinary padded product code global', () => {
+    expect(readBarcode('00036000291452')).toMatchObject({
+      scope: 'global',
+      gtin14: '00036000291452',
+    });
+  });
 });
 
 describe('readBarcode: UPC-E versus EAN-8', () => {

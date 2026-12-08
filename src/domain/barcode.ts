@@ -164,10 +164,13 @@ function unrecognised(raw: string, parseStatus: 'invalid' | 'unparsed'): Barcode
   };
 }
 
-// A GTIN-14 that is just a zero-padded EAN-13 follows the EAN-13 rule: store-specific numbers
-// must not be turned into fake global identifiers by padding them. (A non-zero indicator
-// digit means a real trade-item grouping, so that stays global.)
+// Store-specific numbers must not become fake global identifiers by being zero-padded, so a
+// GTIN-14 is judged by the shorter code it pads:
+// - six leading zeros: a padded EAN-8, judged by the EAN-8 rule;
+// - one leading zero: a padded EAN-13 (or UPC-A), judged by the EAN-13 rule.
+// A non-zero indicator digit means a real trade-item grouping, so that stays global.
 function isPaddedRestrictedNumber(gtin14: string): boolean {
+  if (gtin14.startsWith('000000')) return RESTRICTED_EAN8_PREFIX.test(gtin14.slice(6));
   return gtin14.startsWith('0') && RESTRICTED_EAN13_PREFIX.test(gtin14.slice(1));
 }
 
@@ -195,13 +198,14 @@ function readPlainDigits(raw: string, digits: string): BarcodeReading | null {
   switch (digits.length) {
     case 8:
       return readEightDigits(raw, digits);
+    // 12, 13 and 14 digits share one rule, applied to the 14-digit form, so a store number is
+    // restricted however many zeros it arrives with.
     case 12:
-      // UPC-A is an EAN-13 with a leading 0, so it shares the EAN-13 restricted rule.
-      return productCode(raw, 'upc_a', digits, RESTRICTED_EAN13_PREFIX.test('0' + digits));
+      return productCode(raw, 'upc_a', digits, isPaddedRestrictedNumber(digits.padStart(14, '0')));
     case 13:
-      return productCode(raw, 'ean_13', digits, RESTRICTED_EAN13_PREFIX.test(digits));
+      return productCode(raw, 'ean_13', digits, isPaddedRestrictedNumber(digits.padStart(14, '0')));
     case 14:
-      return productCode(raw, 'gtin_14', digits, false);
+      return productCode(raw, 'gtin_14', digits, isPaddedRestrictedNumber(digits));
     default:
       return null;
   }
