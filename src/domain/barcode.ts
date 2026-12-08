@@ -146,13 +146,24 @@ function unrecognised(raw: string, parseStatus: 'invalid' | 'unparsed'): Barcode
   };
 }
 
+// A GTIN-14 that is just a zero-padded EAN-13 follows the EAN-13 rule: store-specific numbers
+// must not be turned into fake global identifiers by padding them. (A non-zero indicator
+// digit means a real trade-item grouping, so that stays global.)
+function isPaddedRestrictedNumber(gtin14: string): boolean {
+  return gtin14.startsWith('0') && RESTRICTED_EAN13_PREFIX.test(gtin14.slice(1));
+}
+
 function gs1Reading(raw: string, syntax: BarcodeSyntax, parse: Gs1Parse): BarcodeReading {
   const gtinElement = parse.elements.find((e) => e.ai === '01');
+  const restricted = parse.gtin14 !== null && isPaddedRestrictedNumber(parse.gtin14);
+  let scope: BarcodeScope = 'unknown';
+  if (restricted) scope = 'restricted';
+  else if (parse.gtin14 !== null) scope = 'global';
   return {
     raw,
     syntax,
-    scope: parse.gtin14 === null ? 'unknown' : 'global',
-    gtin14: parse.gtin14,
+    scope,
+    gtin14: restricted ? null : parse.gtin14,
     check_digit_valid: gtinElement ? gtinElement.status === 'parsed' : null,
     parse_status: parse.parse_status,
     elements: parse.elements,

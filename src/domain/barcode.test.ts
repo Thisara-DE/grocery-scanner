@@ -386,6 +386,32 @@ describe('readBarcode: GS1 element strings', () => {
     expect(reading.parse_status).toBe('ambiguous');
   });
 
+  it('keeps a restricted-circulation number out of the global GTIN, but still reads the rest', () => {
+    const reading = readBarcode('0102123456789928' + '17270630', { referenceYear: 2026 });
+
+    expect(reading).toMatchObject({
+      syntax: 'gs1_element_string',
+      scope: 'restricted',
+      gtin14: null,
+      check_digit_valid: true,
+      parse_status: 'parsed',
+    });
+    expect(reading.dates[0]?.normalized_date).toBe('2027-06-30');
+    expect(reading.elements[0]).toEqual({
+      ai: '01',
+      raw_value: '02123456789928',
+      status: 'parsed',
+    });
+  });
+
+  it('keeps a GTIN-14 with a non-zero indicator digit global', () => {
+    // Same digits after the indicator, but indicator 1 means a trade-item grouping, not an RCN.
+    expect(readBarcode('01' + '12123456789925')).toMatchObject({
+      scope: 'global',
+      gtin14: '12123456789925',
+    });
+  });
+
   it('reads a bare AI 01 element as a GS1 message, not a product code', () => {
     expect(readBarcode('0100036000291452')).toMatchObject({
       syntax: 'gs1_element_string',
@@ -466,6 +492,21 @@ describe('readBarcode: GS1 Digital Link', () => {
       check_digit_valid: false,
       parse_status: 'invalid',
     });
+  });
+
+  it('keeps a restricted-circulation number out of the global GTIN', () => {
+    const reading = readBarcode('https://example.com/01/02123456789928?17=270630', {
+      referenceYear: 2026,
+    });
+
+    expect(reading).toMatchObject({
+      syntax: 'gs1_digital_link',
+      scope: 'restricted',
+      gtin14: null,
+      check_digit_valid: true,
+      parse_status: 'parsed',
+    });
+    expect(reading.dates[0]?.normalized_date).toBe('2027-06-30');
   });
 
   it('keeps a plain marketing URL as a url', () => {
