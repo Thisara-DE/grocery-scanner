@@ -44,9 +44,9 @@ describe('messageFor', () => {
     expect(messageFor('toString')).toBe(FALLBACK);
   });
 
-  it('tells the person a reused operation id may mean the item was already saved', () => {
+  it('tells the person a reused operation id may mean the change was already saved', () => {
     expect(messageFor('operation_id_reused')).toBe(
-      'This item may already have been saved. Check the pantry before adding it again.',
+      'This may already have been saved. The pantry has been refreshed: check it before trying again.',
     );
   });
 

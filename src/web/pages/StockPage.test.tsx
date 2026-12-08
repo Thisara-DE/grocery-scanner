@@ -466,6 +466,47 @@ describe('StockPage: recount', () => {
   });
 });
 
+describe('StockPage: after an uncertain failure', () => {
+  it('loads the pantry again and sends the next attempt as a new operation after a reused id', async () => {
+    postOperation.mockRejectedValueOnce(new api.ApiError('operation_id_reused', 'x'));
+    const user = await openPage();
+    await user.type(countedField(), '4');
+    await user.click(recountButton());
+    expect(await screen.findByRole('alert')).toHaveTextContent(messageFor('operation_id_reused'));
+    await waitFor(() => expect(getPantry).toHaveBeenCalledTimes(2));
+
+    answerWith(after(recountCommand(2, STOCK_ID, 4)));
+    await user.click(recountButton());
+
+    await waitFor(() => expect(postOperation).toHaveBeenCalledTimes(2));
+    expect(posted(1).operationId).not.toBe(posted(0).operationId);
+  });
+
+  it('loads the pantry again after a network error but keeps the id for the retry', async () => {
+    postOperation.mockRejectedValueOnce(new api.ApiError('network_error', 'offline'));
+    const user = await openPage();
+    await user.type(countedField(), '4');
+    await user.click(recountButton());
+    await screen.findByRole('alert');
+    await waitFor(() => expect(getPantry).toHaveBeenCalledTimes(2));
+
+    answerWith(after(recountCommand(2, STOCK_ID, 4)));
+    await user.click(recountButton());
+
+    await waitFor(() => expect(postOperation).toHaveBeenCalledTimes(2));
+    expect(posted(1).operationId).toBe(posted(0).operationId);
+  });
+
+  it('does not load the pantry again after a refusal that is certain', async () => {
+    postOperation.mockRejectedValueOnce(new api.ApiError('insufficient_stock', 'x'));
+    const user = await openPage();
+    await user.click(useButton());
+
+    await screen.findByRole('alert');
+    expect(getPantry).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('StockPage: attach barcode', () => {
   it('posts the exact raw text on Enter and confirms', async () => {
     const raw = ' 036000291452\x1d99 ';

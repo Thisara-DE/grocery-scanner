@@ -131,7 +131,14 @@ export function PantryPage() {
               onChange={(event) => setQuery(event.target.value)}
             />
           </div>
-          {loadedAt !== null && <p className="freshness">Updated {formatTime(loadedAt)}</p>}
+          {loadedAt !== null && (
+            <p className="freshness">
+              <span>Updated {formatTime(loadedAt)}</span>{' '}
+              <button type="button" className="secondary" onClick={() => void refresh()}>
+                Refresh
+              </button>
+            </p>
+          )}
 
           {groups.length > 0 ? (
             groups.map((group) => <ProductBlock key={group.productId} group={group} />)

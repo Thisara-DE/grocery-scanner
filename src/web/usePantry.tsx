@@ -1,5 +1,7 @@
-// Holds the pantry snapshot for every page. It loads once when the app opens; a page calls
+// Holds the pantry snapshot for every page. It loads when the app opens; a page calls
 // `apply(snapshot)` with the snapshot an operation returns, so nothing needs a second request.
+// It also loads again when the page becomes visible after a while (a phone left in a pocket, a
+// tab left open), because someone else may have changed the pantry meanwhile.
 
 import {
   createContext,
@@ -13,6 +15,9 @@ import {
 } from 'react';
 import type { PantrySnapshot } from '../server/service';
 import { ApiError, getPantry } from './api';
+
+/** Coming back to the page loads the pantry again only if the data is at least this old. */
+const VISIBLE_REFRESH_MS = 30_000;
 
 export interface PantryContextValue {
   /** The latest pantry we have. After a failed refresh this is still the last good one. */
@@ -40,9 +45,13 @@ export function PantryProvider({ children }: { children: ReactNode }) {
   // Counts every load and every apply(). A load that finishes after a newer one has started
   // (or after apply() ran) is out of date, and its answer is dropped instead of overwriting.
   const latest = useRef(0);
+  // When the pantry was last loaded (or a load was last started), for the 30 second limit.
+  // The first load starts on mount, which sets it.
+  const lastSyncAt = useRef(0);
 
   const apply = useCallback((next: PantrySnapshot) => {
     latest.current += 1;
+    lastSyncAt.current = Date.now();
     setSnapshot(next);
     setLoadedAt(new Date());
     setStatus('ready');
@@ -53,6 +62,7 @@ export function PantryProvider({ children }: { children: ReactNode }) {
   // which is what the lint rule about setting state in an effect needs to see.
   const refresh = useCallback((): Promise<void> => {
     const mine = ++latest.current;
+    lastSyncAt.current = Date.now();
     return getPantry().then(
       (next) => {
         if (mine !== latest.current) return;
@@ -72,6 +82,16 @@ export function PantryProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     void refresh();
+  }, [refresh]);
+
+  useEffect(() => {
+    const onVisibilityChange = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (Date.now() - lastSyncAt.current < VISIBLE_REFRESH_MS) return;
+      void refresh();
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', onVisibilityChange);
   }, [refresh]);
 
   const value = useMemo(

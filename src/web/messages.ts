@@ -27,7 +27,7 @@ const MESSAGES: Record<ApiCode | RuleCode, string> = {
   not_in_household: 'This account is not part of the household, so it cannot use the pantry.',
   not_found: 'We could not find that. It may have been moved or removed.',
   operation_id_reused:
-    'This item may already have been saved. Check the pantry before adding it again.',
+    'This may already have been saved. The pantry has been refreshed: check it before trying again.',
   store_unavailable:
     'The pantry could not be saved, so nothing was changed. Try again in a moment.',
   internal_error: 'Something went wrong on our side. Try again in a moment.',
@@ -44,6 +44,19 @@ const MESSAGES: Record<ApiCode | RuleCode, string> = {
 };
 
 const FALLBACK_MESSAGE = 'Something went wrong. Try again.';
+
+// Failures where the server may or may not have saved the change (the answer was lost, garbled, or
+// the store failed part-way). The pantry on screen can be out of date after one of these, so the
+// pages load it again and the person checks it before trying again.
+const UNCERTAIN_CODES: ReadonlySet<string> = new Set([
+  'operation_id_reused',
+  'network_error',
+  'unexpected_response',
+  'store_unavailable',
+]);
+
+/** True when a failed save may still have been saved, so the pantry should be loaded again. */
+export const isUncertainFailure = (code: string): boolean => UNCERTAIN_CODES.has(code);
 
 /** A plain sentence for an error code, with a generic one for any code we do not know. */
 export function messageFor(code: string): string {

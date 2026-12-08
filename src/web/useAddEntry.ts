@@ -20,7 +20,7 @@ import {
   type AddMode,
   type EntryDraft,
 } from './addEntry';
-import { messageFor } from './messages';
+import { isUncertainFailure, messageFor } from './messages';
 import { usePantry } from './usePantry';
 
 /** What the last save or undo left behind, for the line under the form. */
@@ -30,7 +30,7 @@ const errorCodeOf = (error: unknown) =>
   error instanceof ApiError ? error.code : 'unexpected_response';
 
 export function useAddEntry() {
-  const { apply } = usePantry();
+  const { apply, refresh } = usePantry();
 
   // Kept from one item to the next.
   const [mode, setMode] = useState<AddMode>('purchase');
@@ -133,8 +133,12 @@ export function useAddEntry() {
       setNotice(null);
       focusBarcode();
     } catch (error) {
-      // The form keeps everything, and so does the operation id, for the next try.
-      setSaveError(messageFor(errorCodeOf(error)));
+      // The form keeps everything, and so does the operation id, for the next try (it is the
+      // same item). If the save may have gone through, load the pantry again so the person can
+      // see the item and press Clear instead of adding it a second time.
+      const code = errorCodeOf(error);
+      setSaveError(messageFor(code));
+      if (isUncertainFailure(code)) void refresh();
       focusBarcode();
     } finally {
       savingRef.current = false;

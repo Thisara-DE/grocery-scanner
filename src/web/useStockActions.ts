@@ -4,7 +4,8 @@
 // The same two rules as the add-groceries page keep a shaky connection from doing damage:
 //  - an action has ONE operation id, used for every attempt until it succeeds, so a retry after
 //    a timeout can never use, count or undo something twice (the server answers a repeat with the
-//    first result). The next action gets a new id;
+//    first result). The next action gets a new id. The one exception: when the server says it
+//    already used that id, the pantry is refreshed and the next attempt starts fresh;
 //  - nothing is sent while another send is still running. The ref is set before the first
 //    `await`, because state would only change on the next render, after a quick second click.
 
@@ -18,7 +19,7 @@ import {
 } from '../domain/commands';
 import { NOTICE_SAVING } from './addEntry';
 import { ApiError, postOperation } from './api';
-import { messageFor } from './messages';
+import { isUncertainFailure, messageFor } from './messages';
 import { usePantry } from './usePantry';
 
 export type UseReason = Extract<Command, { action: 'use' }>['reason'];
@@ -41,7 +42,7 @@ const errorCodeOf = (error: unknown) =>
   error instanceof ApiError ? error.code : 'unexpected_response';
 
 export function useStockActions(stockId: string, count: number) {
-  const { apply } = usePantry();
+  const { apply, refresh } = usePantry();
 
   const [quantity, setQuantityText] = useState('1');
   const [reason, setReason] = useState<UseReason>('used');
@@ -95,7 +96,15 @@ export function useStockActions(stockId: string, count: number) {
       setConfirmation(onSaved());
     } catch (error) {
       // The inputs stay as they are, and so does the operation id, for the next try.
-      setFailure({ action, message: messageFor(errorCodeOf(error)) });
+      const code = errorCodeOf(error);
+      setFailure({ action, message: messageFor(code) });
+      if (isUncertainFailure(code)) {
+        // The change may have been saved, so show the person the truth.
+        void refresh();
+        // The server already knows this id. Retrying with it would only fail again, and the
+        // refreshed pantry now shows what happened, so the next attempt is a new operation.
+        if (code === 'operation_id_reused') operationIds.current.delete(retryKey);
+      }
     } finally {
       sendingRef.current = false;
       setSaving(false);

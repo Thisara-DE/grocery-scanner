@@ -816,8 +816,35 @@ describe('AddPage: retrying after edits', () => {
     await user.click(confirmButton());
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'This item may already have been saved. Check the pantry before adding it again.',
+      'This may already have been saved. The pantry has been refreshed: check it before trying again.',
     );
+  });
+
+  it.each(['operation_id_reused', 'network_error', 'unexpected_response', 'store_unavailable'])(
+    'loads the pantry again after a save fails with %s, so the person sees the truth',
+    async (code) => {
+      postOperation.mockRejectedValueOnce(new api.ApiError(code, 'x'));
+      const user = renderPage();
+      await fillMinimum(user);
+      await vi.waitFor(() => expect(getPantry).toHaveBeenCalledTimes(1));
+
+      await user.click(confirmButton());
+
+      await screen.findByRole('alert');
+      await vi.waitFor(() => expect(getPantry).toHaveBeenCalledTimes(2));
+    },
+  );
+
+  it('does not reload the pantry when the failure is certain, such as an invalid request', async () => {
+    postOperation.mockRejectedValueOnce(new api.ApiError('invalid_request', 'x'));
+    const user = renderPage();
+    await fillMinimum(user);
+    await vi.waitFor(() => expect(getPantry).toHaveBeenCalledTimes(1));
+
+    await user.click(confirmButton());
+
+    await screen.findByRole('alert');
+    expect(getPantry).toHaveBeenCalledTimes(1);
   });
 });
 

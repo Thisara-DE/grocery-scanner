@@ -314,6 +314,21 @@ describe('PantryPage: freshness line', () => {
     expect(await screen.findByText('Updated 00:07')).toBeInTheDocument();
   });
 
+  it('has a Refresh button next to it that loads the pantry again', async () => {
+    const user = userEvent.setup();
+    serve(chickpeasAndLentils());
+    renderPage();
+    await screen.findByText(/^Updated /);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    serve(snapshotFrom([addCommand(9, { product: lentils })]));
+    await user.click(screen.getByRole('button', { name: 'Refresh' }));
+
+    expect(await screen.findByRole('heading', { name: 'Lentils' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Chickpeas' })).not.toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   it('shows the new pantry and the new time after apply()', async () => {
     const user = userEvent.setup();
     vi.useFakeTimers({ toFake: ['Date'] });
