@@ -87,6 +87,10 @@ jobs:
         env:
           PRODUCTION_URL: ${{ vars.PRODUCTION_URL }}
         run: |
+          if [ -z "$PRODUCTION_URL" ]; then
+            echo "::error::The repository variable PRODUCTION_URL (the site's https address) is not set."
+            exit 1
+          fi
           for attempt in $(seq 1 60); do
             live=$(curl -fsS --max-time 10 "$PRODUCTION_URL/api/health" | jq -r '.release // empty' || true)
             if [ "$live" = "$GITHUB_SHA" ]; then
