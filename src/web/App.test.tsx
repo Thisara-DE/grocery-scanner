@@ -11,7 +11,7 @@ const SESSION = { email: 'ana@example.com', canSignOut: true };
 /** A fake server: /api/health and /api/session answer as given, anything else is an empty pantry. */
 function stubServer(
   health: () => Promise<Response> = () =>
-    Promise.resolve(jsonResponse({ status: 'ok', demo: false, googleSignIn: true })),
+    Promise.resolve(jsonResponse({ status: 'ok', demo: false, googleSignIn: true, release: null })),
 ) {
   const fetchMock = vi.fn((url: RequestInfo | URL) => {
     if (String(url) === '/api/health') return health();

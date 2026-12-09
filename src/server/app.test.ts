@@ -37,6 +37,7 @@ interface Options {
   webRoot?: string;
   demo?: boolean;
   allowedHosts?: string[];
+  release?: string;
 }
 
 async function startApp(options: Options = {}) {
@@ -51,6 +52,7 @@ async function startApp(options: Options = {}) {
     webRoot: options.webRoot,
     demo: options.demo,
     allowedHosts: options.allowedHosts,
+    release: options.release,
   });
   apps.push(app);
   return { app, service };
@@ -67,7 +69,12 @@ describe('GET /api/health', () => {
     const response = await app.inject({ method: 'GET', url: '/api/health' });
 
     expect(response.statusCode).toBe(200);
-    expect(response.json()).toEqual({ status: 'ok', demo: false, googleSignIn: false });
+    expect(response.json()).toEqual({
+      status: 'ok',
+      demo: false,
+      googleSignIn: false,
+      release: null,
+    });
   });
 
   it('says whether the server is showing demo data', async () => {
@@ -75,7 +82,21 @@ describe('GET /api/health', () => {
 
     const response = await app.inject({ method: 'GET', url: '/api/health' });
 
-    expect(response.json()).toEqual({ status: 'ok', demo: true, googleSignIn: false });
+    expect(response.json()).toEqual({
+      status: 'ok',
+      demo: true,
+      googleSignIn: false,
+      release: null,
+    });
+  });
+
+  it('says which release is running, so a deploy can confirm it went live', async () => {
+    const sha = '3eaeeea4f1b2c3d4e5f60718293a4b5c6d7e8f90';
+    const { app } = await startApp({ release: sha });
+
+    const response = await app.inject({ method: 'GET', url: '/api/health' });
+
+    expect(response.json()).toMatchObject({ status: 'ok', release: sha });
   });
 });
 

@@ -93,9 +93,16 @@ describe('error responses that are not in the API shape', () => {
 
 describe('getHealth', () => {
   it('reads /api/health and returns whether the data is demo data', async () => {
-    fetchMock.mockResolvedValue(jsonResponse({ status: 'ok', demo: true, googleSignIn: false }));
+    fetchMock.mockResolvedValue(
+      jsonResponse({ status: 'ok', demo: true, googleSignIn: false, release: null }),
+    );
 
-    await expect(getHealth()).resolves.toEqual({ status: 'ok', demo: true, googleSignIn: false });
+    await expect(getHealth()).resolves.toEqual({
+      status: 'ok',
+      demo: true,
+      googleSignIn: false,
+      release: null,
+    });
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/health');
   });

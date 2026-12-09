@@ -66,6 +66,11 @@ jobs:
             echo "deploy=false" >> "$GITHUB_OUTPUT"
           fi
 
+      # The server reports this commit at /api/health, so the last step can tell when it is live.
+      - name: Stamp the release
+        if: steps.newest.outputs.deploy == 'true'
+        run: echo "$GITHUB_SHA" > RELEASE
+
       # A project token, limited to this Railway project's production environment. It is a
       # repository secret, so it is never shown in logs and is not given to pull requests from forks.
       - name: Deploy to Railway
@@ -73,3 +78,26 @@ jobs:
         run: npx --yes @railway/cli@5.79.0 up --service pantry --ci --message "${{ github.sha }}"
         env:
           RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+
+      # `railway up --ci` returns once the image is built, not once it runs. If the new version
+      # refuses to start (a setting, the volume), Railway keeps the old one and this job would still
+      # be green, so wait until the live site reports this commit, or fail and say where to look.
+      - name: Wait for the new version to be live
+        if: steps.newest.outputs.deploy == 'true'
+        env:
+          PRODUCTION_URL: ${{ vars.PRODUCTION_URL }}
+        run: |
+          if [ -z "$PRODUCTION_URL" ]; then
+            echo "::error::The repository variable PRODUCTION_URL (the site's https address) is not set."
+            exit 1
+          fi
+          for attempt in $(seq 1 60); do
+            live=$(curl -fsS --max-time 10 "$PRODUCTION_URL/api/health" | jq -r '.release // empty' || true)
+            if [ "$live" = "$GITHUB_SHA" ]; then
+              echo "Live: $live"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::$PRODUCTION_URL still does not run $GITHUB_SHA after 10 minutes. Railway keeps the previous version; the new deploy's log in Railway says why it did not start."
+          exit 1
