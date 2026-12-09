@@ -7,6 +7,7 @@ import { devAllowedHostnames, devAuthenticator, signedOutAuthenticator } from '.
 import { ConfigError, loadConfig, type Config } from './config';
 import { FileStore } from './file-store';
 import { createGoogleIdentityProvider } from './identity';
+import { logRequest } from './logging';
 import { createProductLookup } from './lookup';
 import { catalogUserAgent, createOpenFoodFactsClient } from './open-food-facts';
 import { PantryService } from './service';
@@ -86,7 +87,8 @@ async function main(): Promise<void> {
     ...signInSettings(config),
     demo: config.demo,
     ...(serveWeb ? { webRoot: config.webRoot } : {}),
-    logger: true,
+    // The default request log would record the Google callback's one-time ?code=, so log without queries.
+    logger: { serializers: { req: logRequest } },
   });
 
   if (config.devLoginOnNetwork) {
