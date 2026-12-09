@@ -42,7 +42,7 @@ interface Options {
 async function startApp(options: Options = {}) {
   const service = new PantryService(options.store ?? new MemoryStore(), () => new Date(NOW), 'UTC');
   await service.init();
-  const app = buildApp({
+  const app = await buildApp({
     service,
     lookup: options.lookup ?? notAttemptedLookup(),
     authenticator: options.authenticator ?? devAuthenticator(ALLOWED),

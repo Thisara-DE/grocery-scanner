@@ -41,7 +41,7 @@ async function main(): Promise<void> {
     console.log(`No web app found at ${config.webRoot}: serving the API only (run npm run build).`);
   }
 
-  const app = buildApp({
+  const app = await buildApp({
     service,
     // PRODUCT_LOOKUP=off keeps scans away from the internet (the end-to-end tests use it). The
     // household's own products are still recognised; only the public catalog is skipped.

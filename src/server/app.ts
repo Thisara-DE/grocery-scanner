@@ -98,7 +98,7 @@ function describeFirstProblem(
   return field === '' ? message : `${field}: ${message}`;
 }
 
-export function buildApp(deps: AppDependencies): FastifyInstance {
+export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> {
   const app = Fastify({ bodyLimit: BODY_LIMIT_BYTES, logger: deps.logger ?? false });
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
