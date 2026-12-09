@@ -457,7 +457,7 @@ describe('POST /api/operations', () => {
     expect(lines.join('')).toContain('secret-path');
   });
 
-  it('is a 503 store_unavailable, logged with its reason, when the pantry file was changed elsewhere', async () => {
+  it('is a 409 journal_changed, logged with its reason, when the pantry file was changed elsewhere', async () => {
     class ChangedStore extends MemoryStore {
       override commit(): Promise<void> {
         return Promise.reject(new JournalChangedError());
@@ -471,8 +471,9 @@ describe('POST /api/operations', () => {
 
     const response = await post(app, '/api/operations', addCommand(1));
 
-    expect(response.statusCode).toBe(503);
-    expect(response.json().error.code).toBe('store_unavailable');
+    // Not store_unavailable: waiting will not help, and nothing was saved.
+    expect(response.statusCode).toBe(409);
+    expect(response.json().error.code).toBe('journal_changed');
     expect(lines.join('')).toContain('changed outside this app');
   });
 

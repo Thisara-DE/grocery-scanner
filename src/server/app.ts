@@ -30,6 +30,7 @@ import { RuleError } from '../domain/apply';
 import { MAX_SCAN_LENGTH } from '../domain/barcode';
 import { CommandSchema } from '../domain/commands';
 import { registerAuthRoutes } from './auth-routes';
+import { JournalChangedError } from './file-store';
 import { hostnameOf, normalizeEmail, normalizeHost, type Authenticator } from './auth';
 import type { IdentityProvider } from './identity';
 import type { ProductLookup } from './lookup';
@@ -265,6 +266,14 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
       if (error instanceof RuleError || error instanceof OperationConflictError) throw error;
       // Everything else came from saving: the one thing execute does that can fail.
       request.log.error(error);
+      if (error instanceof JournalChangedError) {
+        // Its own code: waiting will not clear it, only a restart that loads the file again.
+        throw new ApiError(
+          409,
+          'journal_changed',
+          'The pantry file was changed outside this app. Nothing was changed; restart the app',
+        );
+      }
       throw new ApiError(
         503,
         'store_unavailable',
