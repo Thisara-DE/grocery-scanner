@@ -106,7 +106,7 @@ class Browser {
       const [pair = '', ...attributes] = header.split(';');
       const [name = '', value = ''] = pair.split('=');
       // An empty or expired cookie is the server asking the browser to forget it.
-      const expired = attributes.some((attribute) => /^s*max-age=0$/i.test(attribute));
+      const expired = attributes.some((attribute) => /^\s*max-age=0$/i.test(attribute));
       if (value === '' || expired) this.cookies.delete(name);
       else this.cookies.set(name, value);
     }
@@ -236,7 +236,8 @@ describe('GET /auth/google/callback', () => {
     expect(finish).not.toHaveBeenCalled();
   });
 
-  it('fails the second time when the callback is opened twice, and leaves the person signed out', async () => {
+  it('sends a signed-in browser to the pantry when the callback is opened twice, and keeps it signed in', async () => {
+    // Back after signing in opens the callback again; so does a link to it on another site.
     const { app, finish } = await startGoogleApp();
     const browser = new Browser(app);
     await browser.get('/auth/google');
@@ -245,9 +246,24 @@ describe('GET /auth/google/callback', () => {
     const second = await browser.get(CALLBACK);
 
     expect(second.statusCode).toBe(302);
-    expect(second.headers.location).toBe('/signin?error=signin_failed');
+    expect(second.headers.location).toBe('/');
     expect(finish).toHaveBeenCalledTimes(1);
-    expect((await browser.get('/api/pantry')).statusCode).toBe(401);
+    expect((await browser.get('/api/pantry')).statusCode).toBe(200);
+  });
+
+  it('does not send an email removed from the list to the pantry when the callback is opened again', async () => {
+    const { app } = await startGoogleApp();
+    const browser = await signIn(app);
+    const { app: laterApp } = await startGoogleApp({ allowlist: ['someone-else@example.com'] });
+
+    const response = await laterApp.inject({
+      method: 'GET',
+      url: CALLBACK,
+      headers: { cookie: browser.cookieHeader },
+    });
+
+    expect(response.statusCode).toBe(302);
+    expect(response.headers.location).toBe('/signin?error=signin_failed');
   });
 
   it('refuses a sign-in Google would not confirm, without leaking the reason', async () => {

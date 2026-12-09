@@ -7,6 +7,7 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import type { IdentityProvider } from './identity';
+import { sessionAuthenticator } from './session';
 
 const CALLBACK_PATH = '/auth/google/callback';
 
@@ -70,7 +71,11 @@ export function registerAuthRoutes(
       session.set('transaction', undefined);
 
       if (!stored.success) {
-        // Nobody started a sign-in from this browser, or the callback was opened a second time.
+        // Nobody started a sign-in from this browser, or the callback was opened a second time
+        // (Back after signing in, or a link to it on another site). A household member who is
+        // still signed in stays so: only POST /auth/signout ends a session.
+        const signedIn = await sessionAuthenticator(request);
+        if (signedIn !== null && isHousehold(signedIn)) return redirect(reply, '/');
         session.delete();
         request.log.warn('Google sign-in callback without a sign-in in progress');
         return redirect(reply, SIGN_IN_FAILED);
