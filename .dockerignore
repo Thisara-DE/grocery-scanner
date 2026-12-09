@@ -1,0 +1,16 @@
+# Keeps secrets, the pantry data and build leftovers out of the image.
+node_modules
+dist
+data
+.env
+.env.*
+!.env.example
+!.env.docker.example
+.git
+.githooks
+.superpowers
+test-results
+playwright-report
+e2e
+AGENTS.md
+CLAUDE.md

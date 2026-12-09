@@ -1,0 +1,15 @@
+# Runs the production image on this computer, to check it before deploying to Railway.
+# Copy .env.docker.example to .env.docker first. See "Run it in Docker" in the README.
+services:
+  pantry:
+    build: .
+    env_file: .env.docker
+    # Only this computer can reach it (the same rule as npm start).
+    ports:
+      - '127.0.0.1:3000:3000'
+    # A named volume, not a folder: the pantry lives inside Docker, outside Dropbox.
+    volumes:
+      - pantry-data:/data
+
+volumes:
+  pantry-data:
