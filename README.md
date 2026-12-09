@@ -188,10 +188,15 @@ including `https` and the path.
 Set up the consent screen once (Google Auth Platform, Branding and Audience):
 
 - User type: **External**.
-- Publishing status: **In production** ("Publish app"). In "Testing" only the test users you list
-  in Google can sign in.
-- Scopes: only the basic ones the app asks for, `openid` and `email`. Add no others. Google does not
-  review the app for these, and the app's own household list is the lock.
+- Publishing status: leave it in **Testing**. Publishing needs a home page, a privacy policy and a
+  domain you can prove you own, which a `railway.app` address is not.
+- Test users (under Audience): add every household Google account, the same ones as in
+  `HOUSEHOLD_ALLOWLIST`. Only test users can get past Google's page, and the app checks its own list
+  as well. A new household member goes in both places. Google shows "Google hasn't verified this
+  app" at sign-in; each person clicks Continue.
+- Scopes: only the basic ones the app asks for, `openid` and `email`. Add no others. With only these,
+  Google's 7-day limit on Testing apps does not apply, so the app's 30-day sign-in holds.
+- Branding: upload no logo (a logo needs Google's review).
 
 ### 3. Railway variables
 
