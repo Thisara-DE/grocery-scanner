@@ -6,11 +6,24 @@ import { App } from './App';
 import { jsonResponse, snapshotFrom } from './test-snapshot';
 import { PantryProvider } from './usePantry';
 
+const SESSION = { email: 'ana@example.com', canSignOut: true };
+
+/** A fake server: /api/health and /api/session answer as given, anything else is an empty pantry. */
+function stubServer(
+  health: () => Promise<Response> = () =>
+    Promise.resolve(jsonResponse({ status: 'ok', demo: false, googleSignIn: true })),
+) {
+  const fetchMock = vi.fn((url: RequestInfo | URL) => {
+    if (String(url) === '/api/health') return health();
+    if (String(url) === '/api/session') return Promise.resolve(jsonResponse(SESSION));
+    return Promise.resolve(jsonResponse(snapshotFrom([])));
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  return fetchMock;
+}
+
 beforeEach(() => {
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(() => Promise.resolve(jsonResponse(snapshotFrom([])))),
-  );
+  stubServer();
 });
 
 function renderAt(path: string) {
@@ -57,15 +70,6 @@ describe('App routes', () => {
 describe('the demo banner', () => {
   const BANNER = "Demo data. Nothing here is your household's pantry.";
 
-  /** A fake server: /api/health says `demo`, anything else is an empty pantry. */
-  function stubServer(health: () => Promise<Response>) {
-    const fetchMock = vi.fn((url: RequestInfo | URL) =>
-      String(url) === '/api/health' ? health() : Promise.resolve(jsonResponse(snapshotFrom([]))),
-    );
-    vi.stubGlobal('fetch', fetchMock);
-    return fetchMock;
-  }
-
   it('shows on every page when the server says the data is demo data', async () => {
     stubServer(() => Promise.resolve(jsonResponse({ status: 'ok', demo: true })));
 
@@ -107,5 +111,24 @@ describe('the demo banner', () => {
     const healthCalls = fetchMock.mock.calls.filter(([url]) => String(url) === '/api/health');
     expect(healthCalls).toHaveLength(1);
     expect(screen.getByText(BANNER)).toBeInTheDocument();
+  });
+});
+
+describe('the account bar', () => {
+  it('shows who is signed in on the pantry page', async () => {
+    renderAt('/');
+
+    expect(await screen.findByText('ana@example.com')).toBeInTheDocument();
+  });
+
+  it('is absent on the sign-in page, which a signed-out visitor sees', async () => {
+    const fetchMock = stubServer();
+
+    renderAt('/signin');
+
+    // The page has loaded once its sign-in link is there; only then is "no bar" a real result.
+    await screen.findByRole('link', { name: 'Sign in with Google' });
+    expect(screen.queryByText('ana@example.com')).not.toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalledWith('/api/session', expect.anything());
   });
 });

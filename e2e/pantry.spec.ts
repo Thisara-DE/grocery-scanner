@@ -185,3 +185,29 @@ test('the app can be installed: a standalone manifest and a registered service w
   expect(worker.scope).toBe(new URL('/', page.url()).href);
   expect(worker.state).not.toBeNull();
 });
+
+// The end-to-end servers use the development login (DEV_USER_EMAIL), so there is no Google sign-in.
+test('shows who is signed in, with no sign-out under the development login', async ({ page }) => {
+  await page.goto('/');
+
+  await expect(page.getByText('e2e@example.com')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Sign out' })).toHaveCount(0);
+});
+
+test('the sign-in page says sign-in is not set up under the development login', async ({
+  page,
+}) => {
+  await page.goto('/signin');
+
+  await expect(page.getByText('Sign-in is not set up on this server.')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Sign in with Google' })).toHaveCount(0);
+});
+
+test('the service worker leaves /auth/ to the server', async ({ request }) => {
+  // The worker's file lists the addresses it must not answer from its cache; /auth/google has to
+  // reach the server in an installed app.
+  const response = await request.get('/sw.js');
+
+  expect(response.ok()).toBe(true);
+  expect(await response.text()).toContain(String.raw`^\/auth\/`);
+});

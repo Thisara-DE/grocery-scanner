@@ -38,6 +38,21 @@ async function readJson(response: Response): Promise<unknown> {
   }
 }
 
+/** The two failures that mean this browser has lost its right to use the pantry. */
+export type AccessLostCode = 'not_signed_in' | 'not_in_household';
+
+const isAccessLostCode = (code: string): code is AccessLostCode =>
+  code === 'not_signed_in' || code === 'not_in_household';
+
+// Set once by main.tsx. It is a module variable, not React state, because it must exist before
+// the first page load and no component owns it.
+let accessLostHandler: ((code: AccessLostCode) => void) | null = null;
+
+/** Called by every API call that fails with one of those codes, before it rejects. */
+export function setAccessLostHandler(handler: ((code: AccessLostCode) => void) | null): void {
+  accessLostHandler = handler;
+}
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   let response: Response;
   try {
@@ -62,6 +77,9 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
         `The server answered with status ${response.status}`,
       );
     }
+    // Tell the app first (it sends the person to the sign-in page), then reject as usual so the
+    // page that asked still stops what it was doing.
+    if (isAccessLostCode(error.code)) accessLostHandler?.(error.code);
     throw new ApiError(error.code, error.message);
   }
 
@@ -82,10 +100,36 @@ export interface Health {
   status: string;
   /** True when the pantry is demo data, so the app can say so. */
   demo: boolean;
+  /** True when people sign in with Google, so the sign-in page has something to offer. */
+  googleSignIn: boolean;
+}
+
+/** What `GET /api/session` says about the person using the app. */
+export interface Session {
+  email: string;
+  /** True only with Google sign-in; the development login has nothing to sign out of. */
+  canSignOut: boolean;
 }
 
 export function getHealth(): Promise<Health> {
   return request<Health>('/api/health');
+}
+
+export function getSession(): Promise<Session> {
+  return request<Session>('/api/session');
+}
+
+/**
+ * Ends the Google session. Never rejects, and never calls the access-lost handler: it runs while
+ * that handler is already sending the person away, and a failed sign-out must not stop that. It
+ * uses fetch directly so it skips request()'s handler call.
+ */
+export async function signOut(): Promise<void> {
+  try {
+    await fetch('/auth/signout', { method: 'POST', credentials: 'same-origin' });
+  } catch {
+    // Offline or blocked: there is nothing more to do here, and the caller moves on regardless.
+  }
 }
 
 export function getPantry(): Promise<PantrySnapshot> {

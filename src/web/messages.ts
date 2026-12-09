@@ -12,6 +12,7 @@ type ApiCode =
   | 'not_signed_in'
   | 'not_in_household'
   | 'host_not_allowed'
+  | 'origin_not_allowed'
   | 'not_found'
   | 'operation_id_reused'
   | 'store_unavailable'
@@ -28,6 +29,8 @@ const MESSAGES: Record<ApiCode | RuleCode, string> = {
   not_in_household: 'This account is not part of the household, so it cannot use the pantry.',
   host_not_allowed:
     'The pantry was opened from an address it does not accept. Open it from the computer it runs on.',
+  origin_not_allowed:
+    'The pantry refused that request because it came from another site. Reload the page and try again.',
   not_found: 'We could not find that. It may have been moved or removed.',
   operation_id_reused:
     'This may already have been saved. The pantry has been refreshed: check it before trying again.',

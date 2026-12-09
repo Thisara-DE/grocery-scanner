@@ -1,6 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { consumeCommand, stk } from '../domain/test-helpers';
-import { ApiError, getHealth, getPantry, lookupBarcode, postOperation } from './api';
+import {
+  ApiError,
+  getHealth,
+  getPantry,
+  getSession,
+  lookupBarcode,
+  postOperation,
+  setAccessLostHandler,
+  signOut,
+} from './api';
 import { jsonResponse, snapshotFrom } from './test-snapshot';
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -8,6 +17,8 @@ const fetchMock = vi.fn<typeof fetch>();
 beforeEach(() => {
   fetchMock.mockReset();
   vi.stubGlobal('fetch', fetchMock);
+  // The handler is module state, so one test's handler must not reach the next test.
+  setAccessLostHandler(null);
 });
 
 /** The error `promise` rejects with, so a test can look at its fields. */
@@ -82,9 +93,9 @@ describe('error responses that are not in the API shape', () => {
 
 describe('getHealth', () => {
   it('reads /api/health and returns whether the data is demo data', async () => {
-    fetchMock.mockResolvedValue(jsonResponse({ status: 'ok', demo: true }));
+    fetchMock.mockResolvedValue(jsonResponse({ status: 'ok', demo: true, googleSignIn: false }));
 
-    await expect(getHealth()).resolves.toEqual({ status: 'ok', demo: true });
+    await expect(getHealth()).resolves.toEqual({ status: 'ok', demo: true, googleSignIn: false });
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/health');
   });
@@ -122,5 +133,84 @@ describe('lookupBarcode', () => {
     expect(url).toBe('/api/lookup');
     expect(init?.method).toBe('POST');
     expect(JSON.parse(String(init?.body))).toEqual({ raw: ' 036000291452 ' });
+  });
+});
+
+describe('the access-lost handler', () => {
+  it.each(['not_signed_in', 'not_in_household'] as const)(
+    'calls the access-lost handler for %s and still rejects',
+    async (code) => {
+      const handler = vi.fn();
+      setAccessLostHandler(handler);
+      fetchMock.mockResolvedValue(jsonResponse({ error: { code, message: 'no' } }, 401));
+
+      const error = await rejection(getPantry());
+
+      expect(error.code).toBe(code);
+      expect(handler).toHaveBeenCalledExactlyOnceWith(code);
+    },
+  );
+
+  it('does not call it for other codes', async () => {
+    const handler = vi.fn();
+    setAccessLostHandler(handler);
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({ error: { code: 'internal_error', message: '' } }, 500),
+    );
+    fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+
+    await rejection(getPantry());
+    await rejection(getPantry());
+
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it('still rejects when no handler is set', async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse({ error: { code: 'not_signed_in', message: 'no' } }, 401),
+    );
+
+    expect((await rejection(getPantry())).code).toBe('not_signed_in');
+  });
+});
+
+describe('getSession', () => {
+  it('returns the body of /api/session', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ email: 'a@example.com', canSignOut: true }));
+
+    await expect(getSession()).resolves.toEqual({ email: 'a@example.com', canSignOut: true });
+
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/session');
+  });
+});
+
+describe('signOut', () => {
+  it('posts to /auth/signout with the same-origin cookie', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ status: 'signed_out' }));
+
+    await signOut();
+
+    const [url, init] = fetchMock.mock.calls[0] ?? [];
+    expect(url).toBe('/auth/signout');
+    expect(init?.method).toBe('POST');
+    expect(init?.credentials).toBe('same-origin');
+  });
+
+  it('resolves even when the request fails', async () => {
+    fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
+
+    await expect(signOut()).resolves.toBeUndefined();
+  });
+
+  it('never calls the access-lost handler', async () => {
+    const handler = vi.fn();
+    setAccessLostHandler(handler);
+    fetchMock.mockResolvedValue(
+      jsonResponse({ error: { code: 'not_in_household', message: 'no' } }, 403),
+    );
+
+    await expect(signOut()).resolves.toBeUndefined();
+
+    expect(handler).not.toHaveBeenCalled();
   });
 });

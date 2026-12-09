@@ -35,8 +35,10 @@ export default defineConfig({
       },
       workbox: {
         // Only page loads are answered from the cache; /api addresses always go to the server.
+        // So does /auth/: an installed app must let "Sign in with Google" (/auth/google) reach
+        // the server, which redirects to Google, instead of answering with the cached page.
         // There is no runtime caching either, so an API response is never stored.
-        navigateFallbackDenylist: [/^\/api\//],
+        navigateFallbackDenylist: [/^\/api\//, /^\/auth\//],
       },
     }),
   ],
