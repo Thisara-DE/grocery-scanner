@@ -10,6 +10,7 @@ import { createGoogleIdentityProvider } from './identity';
 import { logRequest } from './logging';
 import { createProductLookup } from './lookup';
 import { catalogUserAgent, createOpenFoodFactsClient } from './open-food-facts';
+import { parseRelease } from './release';
 import { PantryService } from './service';
 import { StoreCorruptError } from './store';
 import { checkVolumeIsMounted } from './volume';
@@ -26,6 +27,12 @@ function appVersion(): string {
     readFileSync(new URL('../../package.json', import.meta.url), 'utf8'),
   ) as { version: string };
   return packageJson.version;
+}
+
+/** The commit the deploy job wrote into RELEASE next to package.json, or null (local runs). */
+function appRelease(): string | null {
+  const file = new URL('../../RELEASE', import.meta.url);
+  return parseRelease(existsSync(file) ? readFileSync(file, 'utf8') : null);
 }
 
 /**
@@ -57,6 +64,7 @@ function signInSettings(config: Config) {
 
 async function main(): Promise<void> {
   const config = loadConfig(process.env);
+  const release = appRelease();
   if (config.volumeMountPath !== null) {
     // The variable says a volume exists; the mount table says whether it is really there (F9).
     checkVolumeIsMounted(config.volumeMountPath, () => readFileSync('/proc/self/mounts', 'utf8'));
@@ -94,6 +102,7 @@ async function main(): Promise<void> {
     allowlist: config.allowlist,
     ...signInSettings(config),
     demo: config.demo,
+    ...(release === null ? {} : { release }),
     ...(serveWeb ? { webRoot: config.webRoot } : {}),
     // The default request log would record the Google callback's one-time ?code=, so log without queries.
     logger: { serializers: { req: logRequest } },

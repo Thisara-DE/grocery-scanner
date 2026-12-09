@@ -528,7 +528,12 @@ describe('GET /api/health', () => {
 
     const response = await app.inject({ method: 'GET', url: '/api/health' });
 
-    expect(response.json()).toEqual({ status: 'ok', demo: false, googleSignIn: true });
+    expect(response.json()).toEqual({
+      status: 'ok',
+      demo: false,
+      googleSignIn: true,
+      release: null,
+    });
   });
 });
 

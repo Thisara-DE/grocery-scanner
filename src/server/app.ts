@@ -64,6 +64,8 @@ export type AppDependencies = {
   webRoot?: string;
   /** True when the pantry is demo data. Shown to the web app by `GET /api/health`. */
   demo?: boolean;
+  /** The commit this server was built from, reported by `GET /api/health`. Left out: unknown. */
+  release?: string;
   /**
    * Hostnames a request may be addressed to ("localhost", "127.0.0.1", "::1", ...). Any other
    * Host header is refused with 403 before a route runs. Left out, the Host header is not checked.
@@ -244,6 +246,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     status: 'ok',
     demo: deps.demo ?? false,
     googleSignIn: deps.google !== undefined,
+    release: deps.release ?? null,
   }));
 
   api.get('/api/session', async (request) => ({
