@@ -148,9 +148,30 @@ Google sign-in does not work under `npm run dev`: there the browser is on Vite's
 ## Deploying to Railway
 
 Railway builds the Dockerfile, runs it with the settings below, keeps the pantry on a volume, and
-gives the app an `https://` address. Do the steps in this order.
+gives the app an `https://` address. Do the steps in this order: the Google client needs the
+address, so the address comes first, and nothing is deployed until the volume is attached.
 
-### 1. Two Google OAuth clients
+The commands are for PowerShell, in this folder. Type secrets only in your own terminal or the
+dashboard, never into a chat or a file in this folder.
+
+### 1. Railway project, service and address
+
+```powershell
+npm install -g @railway/cli
+railway login
+railway init --name grocery-scanner
+railway add --service pantry
+railway link --service pantry
+railway variable set PORT=3000 --service pantry --skip-deploys
+railway domain --service pantry --port 3000
+```
+
+`railway init` creates the project (it asks which workspace if you have several) and links this
+folder to it. `railway add` makes an empty service named `pantry`, and `railway link` makes it the
+default one. `railway domain` prints the address, like `https://<your-app>.up.railway.app`. Write
+it down: it is `PUBLIC_URL` and part of the Google redirect address. Nothing is deployed yet.
+
+### 2. Two Google OAuth clients
 
 In the [Google Cloud console](https://console.cloud.google.com/), under APIs & Services, make two
 credentials of type OAuth client ID, application type "Web application":
@@ -160,9 +181,9 @@ credentials of type OAuth client ID, application type "Web application":
 | Railway | `https://<your-app>.up.railway.app/auth/google/callback` | the deployed app            |
 | Docker  | `http://localhost:3000/auth/google/callback`             | `docker compose` on this PC |
 
-Replace `<your-app>` with the address Railway gives the service (the same address is `PUBLIC_URL`
-below). Use two clients so the secret on this computer is never the one that guards the real app.
-The redirect address must match exactly, including `https` and the path.
+Put the address from step 1 in place of `<your-app>.up.railway.app`. Use two clients so the secret on
+this computer is never the one that guards the real app. The redirect address must match exactly,
+including `https` and the path.
 
 Set up the consent screen once (Google Auth Platform, Branding and Audience):
 
@@ -172,45 +193,79 @@ Set up the consent screen once (Google Auth Platform, Branding and Audience):
 - Scopes: only the basic ones the app asks for, `openid` and `email`. Add no others. Google does not
   review the app for these, and the app's own household list is the lock.
 
-### 2. Railway variables
+### 3. Railway variables
 
-Set these on the service (Railway dashboard, Variables, or `railway variable set`):
+`PORT` is already set. The image sets `NODE_ENV`, `HOST`, `PANTRY_DATA_FILE` and `WEB_ROOT`. Do not
+set `DEV_USER_EMAIL`: the server refuses to start with it in production. Set the rest on the service;
+`--skip-deploys` keeps each change from starting a deploy:
 
-| Variable               | Value                                                                        |
-| ---------------------- | ---------------------------------------------------------------------------- |
-| `PUBLIC_URL`           | The app's address, e.g. `https://<your-app>.up.railway.app`                  |
-| `GOOGLE_CLIENT_ID`     | The Railway client's id                                                      |
-| `GOOGLE_CLIENT_SECRET` | The Railway client's secret                                                  |
-| `SESSION_KEY`          | 64 hexadecimal characters, made as shown above (a different key from Docker) |
-| `HOUSEHOLD_ALLOWLIST`  | The household's Google emails, comma separated                               |
-| `HOUSEHOLD_TIMEZONE`   | e.g. `America/New_York`                                                      |
+| Variable               | Value                                                             |
+| ---------------------- | ----------------------------------------------------------------- |
+| `PUBLIC_URL`           | The address from step 1, e.g. `https://<your-app>.up.railway.app` |
+| `HOUSEHOLD_TIMEZONE`   | e.g. `America/New_York`                                           |
+| `HOUSEHOLD_ALLOWLIST`  | The household's Google emails, comma separated                    |
+| `GOOGLE_CLIENT_ID`     | The Railway client's id                                           |
+| `GOOGLE_CLIENT_SECRET` | The Railway client's secret                                       |
+| `SESSION_KEY`          | 64 hexadecimal characters (32 random bytes), made below           |
 
-`NODE_ENV`, `HOST`, `PANTRY_DATA_FILE` and `WEB_ROOT` are already set by the image, and Railway sets
-`PORT` itself. Do not set `DEV_USER_EMAIL`: the server refuses to start with it in production.
-Type secrets into your own terminal or the dashboard, not into a chat or a file in this folder.
+```powershell
+railway variable set PUBLIC_URL=https://<your-app>.up.railway.app --service pantry --skip-deploys
+railway variable set HOUSEHOLD_TIMEZONE=America/New_York --service pantry --skip-deploys
+railway variable set "HOUSEHOLD_ALLOWLIST=first@example.com,second@example.com" --service pantry --skip-deploys
+railway variable set GOOGLE_CLIENT_ID=<the Railway client id> --service pantry --skip-deploys
+```
 
-### 3. The volume
+The two secrets go in without being shown on screen or kept in your shell history. Make the session
+key and send it straight to Railway, never printing it:
 
-Railway wipes a container's disk at every deploy, so the pantry must live on a volume. Add one to the
-service with the mount path **`/data`**. The server checks this at start-up: on Railway it refuses to
-run unless a volume is attached and `PANTRY_DATA_FILE` (`/data/pantry.json`) is inside it. A service
-with a volume is briefly offline at each deploy, and cannot have more than one replica.
+```powershell
+node -e "process.stdout.write(require('crypto').randomBytes(32).toString('hex'))" | railway variable set SESSION_KEY --stdin --service pantry --skip-deploys
+```
 
-### 4. Deploy
+For the client secret, copy it from Google (it is shown when you create the client), then send the
+clipboard to Railway:
+
+```powershell
+Get-Clipboard | railway variable set GOOGLE_CLIENT_SECRET --stdin --service pantry --skip-deploys
+```
+
+(You can also type either secret into the Railway dashboard, under the service's Variables. If you
+do, do not click Deploy until the volume in step 4 is attached.) The trailing newline that PowerShell
+adds to piped text is ignored by the server. The Docker check's throwaway key, in contrast, is made
+by printing it, as shown under "Run it in Docker": it only ever lives in the git-ignored
+`.env.docker`.
+
+### 4. The volume
+
+Railway wipes a container's disk at every deploy, so the pantry must live on a volume:
+
+```powershell
+railway volume add --mount-path /data --service pantry
+```
+
+The server checks this at start-up: on Railway it refuses to run unless a volume is attached and
+`PANTRY_DATA_FILE` (`/data/pantry.json`) is inside it. A service with a volume is briefly offline at
+each deploy, and cannot have more than one replica.
+
+### 5. Check in Docker, then deploy
+
+Run the check under "Run it in Docker" above first (it uses the Docker client from step 2). Then:
 
 ```powershell
 railway up --service pantry
 ```
 
 `railway.json` tells Railway to build the Dockerfile and to wait for `/api/health` to answer before it
-sends traffic. If the app refuses to start, the deploy log shows the message naming the setting to fix.
+sends traffic. If the app refuses to start, the deploy log shows the message naming the setting to
+fix: correct that variable (with `--skip-deploys` if more changes follow) and run `railway up` again.
 
 ### Afterwards
 
-- **Change who is in the household:** edit `HOUSEHOLD_ALLOWLIST` and redeploy. The list is checked on
-  every request, so a removed person loses access at once, even with a valid sign-in cookie.
-- **Sign everyone out:** set a new `SESSION_KEY` and redeploy. Every existing sign-in cookie (they
-  last 30 days) stops working and people sign in again.
+- **Change who is in the household:** set `HOUSEHOLD_ALLOWLIST` again and redeploy (`railway up`). The
+  list is checked on every request, so a removed person loses access at once, even with a valid
+  sign-in cookie.
+- **Sign everyone out:** set a new `SESSION_KEY` the same way as in step 3 (piped, not printed) and
+  redeploy. Every existing sign-in cookie (they last 30 days) stops working and people sign in again.
 - **Download the pantry by hand.** There is no backup inside the app yet. The Railway command line
   can copy the journal off the volume (paths are relative to the volume, so it is probably
   `/pantry.json`; check first):
