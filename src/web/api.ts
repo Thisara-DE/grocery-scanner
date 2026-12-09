@@ -102,6 +102,8 @@ export interface Health {
   demo: boolean;
   /** True when people sign in with Google, so the sign-in page has something to offer. */
   googleSignIn: boolean;
+  /** The commit the server was built from, or null when unknown. */
+  release: string | null;
 }
 
 /** What `GET /api/session` says about the person using the app. */

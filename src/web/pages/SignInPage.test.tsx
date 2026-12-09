@@ -9,7 +9,9 @@ vi.mock('../api', () => ({ getHealth: vi.fn() }));
 const getHealth = vi.mocked(api.getHealth);
 
 beforeEach(() => {
-  getHealth.mockReset().mockResolvedValue({ status: 'ok', demo: false, googleSignIn: true });
+  getHealth
+    .mockReset()
+    .mockResolvedValue({ status: 'ok', demo: false, googleSignIn: true, release: null });
 });
 
 function renderAt(url: string) {
@@ -55,7 +57,7 @@ describe('SignInPage', () => {
   });
 
   it('says sign-in is not set up, with no link, when the server has no Google sign-in', async () => {
-    getHealth.mockResolvedValue({ status: 'ok', demo: false, googleSignIn: false });
+    getHealth.mockResolvedValue({ status: 'ok', demo: false, googleSignIn: false, release: null });
 
     renderAt('/signin');
 

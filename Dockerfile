@@ -33,6 +33,9 @@ RUN npm ci --omit=dev
 COPY --from=build /app/src ./src
 COPY --from=build /app/tsconfig.json ./tsconfig.json
 COPY --from=build /app/dist/web ./dist/web
+# RELEASE holds the commit hash; only the deploy job writes it, so a local build has none. The
+# wildcard copies it when present, and package.json is listed so the line never matches nothing.
+COPY --from=build /app/package.json /app/RELEASE* ./
 
 # The server listens on PORT, which Railway sets itself; 3000 is the default.
 EXPOSE 3000
