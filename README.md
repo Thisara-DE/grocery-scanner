@@ -229,6 +229,9 @@ clipboard to Railway:
 Get-Clipboard | railway variable set GOOGLE_CLIENT_SECRET --stdin --service pantry --skip-deploys
 ```
 
+Now copy something else, so the secret does not stay on the clipboard, and if Windows clipboard
+history is on, delete the secret's entry from it (Win+V).
+
 (You can also type either secret into the Railway dashboard, under the service's Variables. If you
 do, do not click Deploy until the volume in step 4 is attached.) The trailing newline that PowerShell
 adds to piped text is ignored by the server. The Docker check's throwaway key, in contrast, is made

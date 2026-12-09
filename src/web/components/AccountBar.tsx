@@ -14,6 +14,7 @@ const goToSignIn = () => window.location.assign('/signin');
 
 export function AccountBar({ onSignedOut = goToSignIn }: Props) {
   const [session, setSession] = useState<Session | null>(null);
+  const [signOutFailed, setSignOutFailed] = useState(false);
 
   useEffect(() => {
     let current = true;
@@ -37,12 +38,21 @@ export function AccountBar({ onSignedOut = goToSignIn }: Props) {
           type="button"
           className="secondary"
           onClick={() => {
-            // signOut never rejects, so the page always moves on, even if the server was unreachable.
-            void signOut().then(onSignedOut);
+            // signOut never rejects. Leave only when it worked: if not, the cookie is still valid
+            // and moving on would look like a sign-out that did not happen.
+            void signOut().then((signedOut) => {
+              setSignOutFailed(!signedOut);
+              if (signedOut) onSignedOut();
+            });
           }}
         >
           Sign out
         </button>
+      )}
+      {signOutFailed && (
+        <p className="field-error" role="alert">
+          Could not sign out. Check your connection and try again.
+        </p>
       )}
     </div>
   );

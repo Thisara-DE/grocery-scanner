@@ -188,7 +188,7 @@ describe('signOut', () => {
   it('posts to /auth/signout with the same-origin cookie', async () => {
     fetchMock.mockResolvedValue(jsonResponse({ status: 'signed_out' }));
 
-    await signOut();
+    await expect(signOut()).resolves.toBe(true);
 
     const [url, init] = fetchMock.mock.calls[0] ?? [];
     expect(url).toBe('/auth/signout');
@@ -196,10 +196,16 @@ describe('signOut', () => {
     expect(init?.credentials).toBe('same-origin');
   });
 
-  it('resolves even when the request fails', async () => {
+  it('resolves false, and does not reject, when the request fails', async () => {
     fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
 
-    await expect(signOut()).resolves.toBeUndefined();
+    await expect(signOut()).resolves.toBe(false);
+  });
+
+  it('resolves false when the server answers with an error', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ error: { code: 'boom', message: 'no' } }, 500));
+
+    await expect(signOut()).resolves.toBe(false);
   });
 
   it('never calls the access-lost handler', async () => {
@@ -209,7 +215,7 @@ describe('signOut', () => {
       jsonResponse({ error: { code: 'not_in_household', message: 'no' } }, 403),
     );
 
-    await expect(signOut()).resolves.toBeUndefined();
+    await expect(signOut()).resolves.toBe(false);
 
     expect(handler).not.toHaveBeenCalled();
   });

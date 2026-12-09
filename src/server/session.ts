@@ -12,6 +12,11 @@ declare module '@fastify/secure-session' {
   interface SessionData {
     /** Set only once Google confirmed the email and it is on the household list. */
     email: string;
+    /**
+     * When the sign-in happened, in whole seconds since 1970. The library restarts its own clock
+     * whenever the session is written, so the 30-day limit is checked against this instead.
+     */
+    signedInAt: number;
     /** Set while the browser is away at Google; removed the moment it returns. */
     transaction: SignInTransaction;
   }
@@ -59,8 +64,18 @@ export async function registerSession(
   });
 }
 
-/** Who is signed in, from the cookie. A missing, damaged or expired cookie counts as nobody. */
+/**
+ * Who is signed in, from the cookie. A missing, damaged or expired cookie counts as nobody.
+ * Expired is judged by `signedInAt`, not by the library's `expiry`: that one restarts whenever
+ * the cookie is rewritten (a visit to /auth/google does it), which would let a signed-in
+ * browser stay signed in for ever. A cookie without a valid `signedInAt` counts as nobody.
+ */
 export const sessionAuthenticator: Authenticator = (request) => {
   const email = request.session.get('email');
-  return Promise.resolve(typeof email === 'string' ? email : null);
+  const signedInAt = request.session.get('signedInAt');
+  const signedInRecently =
+    typeof signedInAt === 'number' &&
+    Number.isFinite(signedInAt) &&
+    Date.now() / 1000 - signedInAt < SESSION_SECONDS;
+  return Promise.resolve(typeof email === 'string' && signedInRecently ? email : null);
 };

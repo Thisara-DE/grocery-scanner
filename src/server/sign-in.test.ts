@@ -1,7 +1,7 @@
 // Google sign-in end to end through the real app: the routes, the encrypted cookie and the
 // access guard. Google itself is replaced by a fake IdentityProvider.
 
-import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
+import type { FastifyInstance, FastifyRequest, LightMyRequestResponse } from 'fastify';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { addCommand, NOW } from '../domain/test-helpers';
 import { buildApp, type AppDependencies } from './app';
@@ -9,6 +9,7 @@ import { signedOutAuthenticator } from './auth';
 import { SignInError, type IdentityProvider, type VerifiedIdentity } from './identity';
 import { notAttemptedLookup } from './lookup';
 import { PantryService } from './service';
+import { SESSION_DAYS, sessionAuthenticator } from './session';
 import { MemoryStore } from './store';
 
 const HOUSEHOLD = 'household@example.com';
@@ -120,6 +121,12 @@ async function signIn(app: FastifyInstance): Promise<Browser> {
   return browser;
 }
 
+/** A browser silently drops a __Host- cookie unless it has Path=/ and names no Domain. */
+function expectHostCookieAttributes(setCookie: string) {
+  expect(setCookie).toContain('Path=/');
+  expect(setCookie).not.toMatch(/domain=/i);
+}
+
 describe('GET /auth/google', () => {
   it('redirects to the provider and sets the cookie', async () => {
     const { app } = await startGoogleApp();
@@ -145,6 +152,7 @@ describe('GET /auth/google', () => {
     expect(setCookie).toMatch(/^__Host-pantry=/);
     expect(setCookie).toContain('Secure');
     expect(setCookie).toContain('Max-Age=2592000');
+    expectHostCookieAttributes(setCookie);
   });
 
   it('sends the browser back to the sign-in page, and logs why, when Google cannot be reached', async () => {
@@ -365,6 +373,21 @@ describe('the session cookie', () => {
     expect((await browser.get('/api/pantry')).statusCode).toBe(401);
   });
 
+  it('does not let a visit to /auth/google extend the 30 days', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-06-01T12:00:00Z'));
+    const { app } = await startGoogleApp();
+    const browser = await signIn(app);
+
+    // Starting a sign-in rewrites the cookie. It must not restart the clock on the old sign-in.
+    vi.setSystemTime(Date.now() + 29 * DAY_MS);
+    await browser.get('/auth/google');
+    expect((await browser.get('/api/pantry')).statusCode).toBe(200);
+
+    vi.setSystemTime(Date.now() + 2 * DAY_MS);
+    expect((await browser.get('/api/pantry')).statusCode).toBe(401);
+  });
+
   it('locks out an email removed from the list', async () => {
     const { app } = await startGoogleApp();
     const browser = await signIn(app);
@@ -381,6 +404,33 @@ describe('the session cookie', () => {
   });
 });
 
+describe('sessionAuthenticator', () => {
+  const LIFETIME_SECONDS = SESSION_DAYS * 24 * 60 * 60;
+  const nowSeconds = () => Math.floor(Date.now() / 1000);
+
+  /** A request whose cookie holds exactly these values. */
+  function requestWith(values: Record<string, unknown>) {
+    return { session: { get: (key: string) => values[key] } } as unknown as FastifyRequest;
+  }
+
+  it('knows the email while the sign-in is recent', async () => {
+    const request = requestWith({ email: HOUSEHOLD, signedInAt: nowSeconds() - 60 });
+
+    expect(await sessionAuthenticator(request)).toBe(HOUSEHOLD);
+  });
+
+  it.each([
+    ['no sign-in time', () => undefined],
+    ['a sign-in time that is not a number', () => 'yesterday'],
+    ['a sign-in time that is not finite', () => Number.NaN],
+    ['a sign-in time older than 30 days', () => nowSeconds() - LIFETIME_SECONDS - 60],
+  ])('treats an email with %s as signed out', async (_name, signedInAt) => {
+    const request = requestWith({ email: HOUSEHOLD, signedInAt: signedInAt() });
+
+    expect(await sessionAuthenticator(request)).toBeNull();
+  });
+});
+
 describe('POST /auth/signout', () => {
   it('clears the session', async () => {
     const { app } = await startGoogleApp();
@@ -391,6 +441,17 @@ describe('POST /auth/signout', () => {
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual({ status: 'signed_out' });
     expect((await browser.get('/api/pantry')).statusCode).toBe(401);
+  });
+
+  it('clears a __Host- cookie in a way the browser accepts', async () => {
+    const { app } = await startGoogleApp({ publicUrl: 'https://pantry.example' });
+
+    const response = await app.inject({ method: 'POST', url: '/auth/signout' });
+
+    const setCookie = String(response.headers['set-cookie']);
+    expect(setCookie).toMatch(/^__Host-pantry=/);
+    expect(setCookie).toContain('Secure');
+    expectHostCookieAttributes(setCookie);
   });
 
   it('answers 200 when nobody was signed in', async () => {

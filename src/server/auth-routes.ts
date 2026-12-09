@@ -95,6 +95,8 @@ export function registerAuthRoutes(
         }
 
         session.set('email', identity.email);
+        // The 30 days are counted from here (see sessionAuthenticator).
+        session.set('signedInAt', Math.floor(Date.now() / 1000));
         return redirect(reply, '/');
       } catch (error) {
         // Anything else is "no session", even for somebody who was signed in before.

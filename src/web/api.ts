@@ -120,15 +120,19 @@ export function getSession(): Promise<Session> {
 }
 
 /**
- * Ends the Google session. Never rejects, and never calls the access-lost handler: it runs while
- * that handler is already sending the person away, and a failed sign-out must not stop that. It
- * uses fetch directly so it skips request()'s handler call.
+ * Ends the Google session. True when the server said it did (any 2xx answer), false when it could
+ * not be reached or answered with an error, so the caller can tell the person the cookie may still
+ * be valid. Never rejects, and never calls the access-lost handler: it runs while that handler is
+ * already sending the person away, and a failed sign-out must not stop that. It uses fetch
+ * directly so it skips request()'s handler call.
  */
-export async function signOut(): Promise<void> {
+export async function signOut(): Promise<boolean> {
   try {
-    await fetch('/auth/signout', { method: 'POST', credentials: 'same-origin' });
+    const response = await fetch('/auth/signout', { method: 'POST', credentials: 'same-origin' });
+    return response.ok;
   } catch {
-    // Offline or blocked: there is nothing more to do here, and the caller moves on regardless.
+    // Offline or blocked: the cookie is still there, so this is not a sign-out.
+    return false;
   }
 }
 

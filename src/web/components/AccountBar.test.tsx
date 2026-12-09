@@ -16,7 +16,7 @@ const signOut = vi.mocked(api.signOut);
 
 beforeEach(() => {
   getSession.mockReset().mockResolvedValue({ email: 'ana@example.com', canSignOut: true });
-  signOut.mockReset().mockResolvedValue(undefined);
+  signOut.mockReset().mockResolvedValue(true);
 });
 
 describe('AccountBar', () => {
@@ -45,6 +45,34 @@ describe('AccountBar', () => {
     await vi.waitFor(() => expect(getSession).toHaveBeenCalled());
     await Promise.resolve();
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it('stays on the page and says so when the sign-out did not work', async () => {
+    signOut.mockResolvedValue(false);
+    const onSignedOut = vi.fn();
+    render(<AccountBar onSignedOut={onSignedOut} />);
+
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Sign out' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Could not sign out. Check your connection and try again.',
+    );
+    expect(onSignedOut).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
+  });
+
+  it('clears the message when the next try works', async () => {
+    signOut.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    const onSignedOut = vi.fn();
+    render(<AccountBar onSignedOut={onSignedOut} />);
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole('button', { name: 'Sign out' }));
+    await screen.findByRole('alert');
+    await user.click(screen.getByRole('button', { name: 'Sign out' }));
+
+    expect(onSignedOut).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('signs out, then calls onSignedOut', async () => {
