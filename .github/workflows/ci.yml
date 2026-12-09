@@ -8,6 +8,10 @@ on:
   push:
     branches: [main]
 
+# The workflow only reads the repository; the deploy talks to Railway with its own token.
+permissions:
+  contents: read
+
 # A newer push to the same pull request cancels the run that is now out of date. Runs on main are
 # never cancelled, so every merged commit is checked and deployed in turn.
 concurrency:
@@ -48,9 +52,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Two merges close together can finish their checks out of order. Deploying an older commit
+      # after a newer one would roll production back, so only the newest commit on main deploys;
+      # an older run stands down and the newer commit's own run ships it.
+      - name: Check this is still the newest commit on main
+        id: newest
+        run: |
+          tip=$(git ls-remote origin refs/heads/main | cut -f1)
+          if [ "$tip" = "$GITHUB_SHA" ]; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "main has moved on to $tip; its own run will deploy it."
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+          fi
+
       # A project token, limited to this Railway project's production environment. It is a
       # repository secret, so it is never shown in logs and is not given to pull requests from forks.
       - name: Deploy to Railway
+        if: steps.newest.outputs.deploy == 'true'
         run: npx --yes @railway/cli@5.79.0 up --service pantry --ci --message "${{ github.sha }}"
         env:
           RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
