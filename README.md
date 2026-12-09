@@ -40,9 +40,9 @@ and `npm run e2e` are the checks; every pull request runs them all.
 
 ## How changes ship
 
-Every change goes in as a pull request. Checks run on it; once it is merged into `main` and the
-checks pass there, Railway builds and deploys it. No manual deploys, no Friday-evening surprises
-(well, fewer).
+Every change goes in as a pull request, and `main` only takes pull requests whose checks pass.
+After a merge the checks run once more on `main`, and only then does GitHub hand the commit to
+Railway to deploy. No manual deploys, no Friday-evening surprises (well, fewer).
 
 ## Not yet
 

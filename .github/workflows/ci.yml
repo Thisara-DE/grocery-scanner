@@ -1,5 +1,5 @@
-# Runs every check on each pull request and on main. Railway waits for this to pass on main
-# before it deploys, so a red run on main means production stays on the last good version.
+# Runs every check on each pull request and on main. On main, once every check has passed, the
+# deploy job ships that commit to Railway; a red run means production stays on the last good version.
 
 name: CI
 
@@ -8,8 +8,12 @@ on:
   push:
     branches: [main]
 
+# The workflow only reads the repository; the deploy talks to Railway with its own token.
+permissions:
+  contents: read
+
 # A newer push to the same pull request cancels the run that is now out of date. Runs on main are
-# never cancelled: Railway skips the deploy of a commit whose only workflow run was cancelled.
+# never cancelled, so every merged commit is checked and deployed in turn.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -34,3 +38,38 @@ jobs:
       # The end-to-end tests drive a real Chromium against the built app (Playwright).
       - run: npx playwright install --with-deps chromium
       - run: npm run e2e
+
+  deploy:
+    # Only for commits on main, and only after every check above has passed.
+    needs: checks
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # One deploy at a time: a second merge waits for the first deploy instead of racing it.
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+
+      # Two merges close together can finish their checks out of order. Deploying an older commit
+      # after a newer one would roll production back, so only the newest commit on main deploys;
+      # an older run stands down and the newer commit's own run ships it.
+      - name: Check this is still the newest commit on main
+        id: newest
+        run: |
+          tip=$(git ls-remote origin refs/heads/main | cut -f1)
+          if [ "$tip" = "$GITHUB_SHA" ]; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "main has moved on to $tip; its own run will deploy it."
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # A project token, limited to this Railway project's production environment. It is a
+      # repository secret, so it is never shown in logs and is not given to pull requests from forks.
+      - name: Deploy to Railway
+        if: steps.newest.outputs.deploy == 'true'
+        run: npx --yes @railway/cli@5.79.0 up --service pantry --ci --message "${{ github.sha }}"
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
