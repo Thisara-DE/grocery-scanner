@@ -1,5 +1,5 @@
 # Runs the production image on this computer, to check it before deploying to Railway.
-# Copy .env.docker.example to .env.docker first. See "Run it in Docker" in the README.
+# Copy .env.docker.example to .env.docker first. See "Run it in Docker" in README.local.md (kept on the deploying computer, not in git).
 services:
   pantry:
     build: .
