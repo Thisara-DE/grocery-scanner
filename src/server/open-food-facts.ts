@@ -1,5 +1,7 @@
-// The public Open Food Facts catalog (API v2), checked against
-// https://openfoodfacts.github.io/openfoodfacts-server/api/ (cheat sheet and API v2 reference).
+// The public Open Food Facts catalog (API v3), checked on 2026-12-09 against
+// https://openfoodfacts.github.io/openfoodfacts-server/api/ and live answers. A v3 answer says
+// "success" or "failure" in `status`, and `result.id` names the outcome (for example
+// "product_not_found"). The same `status` field was a number in v2.
 
 import { z } from 'zod';
 import { CatalogUnavailableError, type CatalogClient, type CatalogSuggestion } from './lookup';
@@ -19,7 +21,11 @@ const APP_UNITS = new Set(['g', 'kg', 'oz', 'lb', 'ml', 'l', 'fl_oz', 'count']);
 // (`.catch`), but a body that is not an object, or whose `product` is not an object, is rejected.
 const looseText = z.union([z.string(), z.number()]).optional().catch(undefined);
 const OffBodySchema = z.object({
-  status: z.number().optional().catch(undefined),
+  status: z.string().optional().catch(undefined), // "success", "success_with_warnings" or "failure"
+  result: z
+    .object({ id: z.string().optional().catch(undefined) })
+    .optional()
+    .catch(undefined),
   product: z
     .object({
       product_name: looseText,
@@ -43,6 +49,7 @@ type CacheEntry = { suggestion: CatalogSuggestion | null; expiresAt: number };
 export function createOpenFoodFactsClient(deps: {
   fetch: typeof fetch;
   now: () => number;
+  userAgent: string;
 }): CatalogClient {
   const cache = new Map<string, CacheEntry>();
   let callTimes: number[] = []; // when each recent network call started
@@ -57,20 +64,27 @@ export function createOpenFoodFactsClient(deps: {
   }
 
   async function ask(code: string): Promise<CatalogSuggestion | null> {
-    const url = `${OFF_BASE_URL}/api/v2/product/${code}.json?fields=${OFF_FIELDS}`;
+    const url = `${OFF_BASE_URL}/api/v3/product/${code}?fields=${OFF_FIELDS}`;
     const response = await deps.fetch(url, {
-      // Only an app name and version: no contact details, no cookies.
-      headers: { 'User-Agent': 'PantryPWA/0.1', Accept: 'application/json' },
+      // An app name and version, plus the app's public address if it has one: no personal
+      // details, no cookies.
+      headers: { 'User-Agent': deps.userAgent, Accept: 'application/json' },
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
 
-    if (response.status === 404) return null; // the documented answer for an unknown product
+    if (response.status === 404) return null; // an unknown product answers 404 with a failure body
     if (!response.ok)
       throw new CatalogUnavailableError(`Catalog answered HTTP ${response.status}.`);
 
     const body = OffBodySchema.safeParse(await response.json());
     if (!body.success) throw new CatalogUnavailableError('Catalog sent an unexpected answer.');
-    if (body.data.status === 0) return null; // some answers are HTTP 200 with status 0
+    // An unknown product can also come as HTTP 200 with this result.
+    if (body.data.result?.id === 'product_not_found') return null;
+    if (body.data.status === 'failure') {
+      throw new CatalogUnavailableError(
+        `Catalog reported a failure: ${body.data.result?.id ?? 'no reason given'}.`,
+      );
+    }
     if (!body.data.product) throw new CatalogUnavailableError('Catalog sent no product.');
 
     return toSuggestion(body.data.product, code);
@@ -101,6 +115,15 @@ export function createOpenFoodFactsClient(deps: {
   };
 }
 
+/**
+ * The User-Agent Open Food Facts asks for: the app name and version, plus a URL where its
+ * operators can be reached when the app has a public address.
+ */
+export function catalogUserAgent(version: string, publicUrl: string | null): string {
+  const base = `PantryPWA/${version}`;
+  return publicUrl === null ? base : `${base} (+${publicUrl})`;
+}
+
 // Open Food Facts keys products by EAN-13, so a GTIN-14 that is an EAN-13 with a leading zero is
 // sent without it. Any other GTIN-14 is sent as its 14 digits.
 function toCatalogCode(gtin14: string): string {
@@ -127,7 +150,7 @@ function text(value: string | number | undefined): string {
   return value === undefined ? '' : String(value).trim();
 }
 
-// Open Food Facts sends the quantity as a string such as "425"; anything that is not a
+// v3 sends the quantity as a number (425), v2 sent a string ("425"); anything that is not a
 // positive, finite number is unknown rather than guessed.
 function positiveNumber(value: string | number | undefined): number | null {
   if (value === undefined || String(value).trim() === '') return null;

@@ -1,13 +1,13 @@
 // Starts the server: reads the settings, opens the pantry file, and listens for requests.
 // Kept thin on purpose; the parts that matter are tested where they live.
 
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { buildApp } from './app';
 import { devAllowedHostnames, devAuthenticator, signedOutAuthenticator } from './auth';
 import { ConfigError, loadConfig } from './config';
 import { FileStore } from './file-store';
 import { createProductLookup } from './lookup';
-import { createOpenFoodFactsClient } from './open-food-facts';
+import { catalogUserAgent, createOpenFoodFactsClient } from './open-food-facts';
 import { PantryService } from './service';
 import { StoreCorruptError } from './store';
 
@@ -15,6 +15,14 @@ import { StoreCorruptError } from './store';
 function stopWith(message: string): never {
   console.error(message);
   process.exit(1);
+}
+
+/** The version in package.json, so the catalog sees which release is asking. */
+function appVersion(): string {
+  const packageJson = JSON.parse(
+    readFileSync(new URL('../../package.json', import.meta.url), 'utf8'),
+  ) as { version: string };
+  return packageJson.version;
 }
 
 async function main(): Promise<void> {
@@ -40,7 +48,11 @@ async function main(): Promise<void> {
     lookup: createProductLookup(
       config.productLookup === 'off'
         ? null
-        : createOpenFoodFactsClient({ fetch: globalThis.fetch, now: Date.now }),
+        : createOpenFoodFactsClient({
+            fetch: globalThis.fetch,
+            now: Date.now,
+            userAgent: catalogUserAgent(appVersion(), null), // the public address comes later
+          }),
     ),
     // With no DEV_USER_EMAIL nobody is signed in, so every inventory request is refused.
     authenticator:

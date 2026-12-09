@@ -1,26 +1,36 @@
 import { describe, expect, it, vi } from 'vitest';
 import { isValidCheckDigit } from '../domain/barcode';
 import { CatalogUnavailableError, createProductLookup } from './lookup';
-import { createOpenFoodFactsClient } from './open-food-facts';
+import { catalogUserAgent, createOpenFoodFactsClient } from './open-food-facts';
 
 const CHICKPEAS = '036000291452'; // a valid UPC-A, so a global code with gtin14 00036000291452
 const CHICKPEAS_GTIN14 = '00036000291452';
 const CHICKPEAS_OFF_CODE = '0036000291452'; // the same code as Open Food Facts' 13-digit key
 
-// A response shaped like the documented Open Food Facts v2 product answer: `code`, `status`,
-// `status_verbose`, and a `product` holding only the fields asked for. The quantity is a string.
+// Responses shaped like the live Open Food Facts API v3 answers seen on 2026-12-09: a `status` of
+// "success" or "failure", a `result` with an id, and a `product` holding only the fields asked for.
+// The quantity is a number.
 const FOUND_BODY = {
   code: CHICKPEAS_OFF_CODE,
-  status: 1,
-  status_verbose: 'product found',
+  errors: [],
+  warnings: [],
+  status: 'success',
+  result: { id: 'product_found', name: 'Product found', lc_name: 'Product found' },
   product: {
     product_name: '  Organic Chickpeas ',
     brands: 'Goya, Other Brand',
-    product_quantity: '425',
+    product_quantity: 425,
     product_quantity_unit: 'g',
     ingredients_text: 'Chickpeas, water, salt',
     allergens_tags: ['en:sesame-seeds', 'fr:lait'],
   },
+};
+const NOT_FOUND_BODY = {
+  code: CHICKPEAS_OFF_CODE,
+  errors: [{ message: { id: 'product_not_found' } }],
+  warnings: [],
+  status: 'failure',
+  result: { id: 'product_not_found', name: 'Product not found', lc_name: 'Product not found' },
 };
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -49,6 +59,7 @@ function setup(respond: FakeFetch = () => Promise.resolve(jsonResponse(FOUND_BOD
   const catalog = createOpenFoodFactsClient({
     fetch: fetchFake as unknown as typeof fetch,
     now: clock.now,
+    userAgent: 'PantryPWA/0.1.0',
   });
   return { fetchFake, clock, catalog, lookup: createProductLookup(catalog) };
 }
@@ -63,14 +74,14 @@ function ean13(n: number): string {
 }
 
 describe('Open Food Facts client: the request', () => {
-  it('asks the v2 product endpoint with the 13-digit code and only the fields it needs', async () => {
+  it('asks API v3 for the code with the fields list', async () => {
     const { lookup, fetchFake } = setup();
 
     await lookup.lookup(CHICKPEAS, []);
 
     const [url] = fetchFake.mock.calls[0] ?? [];
     expect(url).toBe(
-      `https://world.openfoodfacts.org/api/v2/product/${CHICKPEAS_OFF_CODE}.json` +
+      `https://world.openfoodfacts.org/api/v3/product/${CHICKPEAS_OFF_CODE}` +
         '?fields=product_name,brands,product_quantity,product_quantity_unit,ingredients_text,allergens_tags',
     );
   });
@@ -81,16 +92,25 @@ describe('Open Food Facts client: the request', () => {
     await catalog.find('10036000291459'); // packaging indicator 1: not an EAN-13 with a zero
 
     const [url] = fetchFake.mock.calls[0] ?? [];
-    expect(String(url)).toContain('/api/v2/product/10036000291459.json?');
+    expect(String(url)).toContain('/api/v3/product/10036000291459?');
   });
 
-  it('carries only the PantryPWA user agent and Accept headers, with a 5 second timeout', async () => {
+  it('sends the User-Agent it was given', async () => {
     const { lookup, fetchFake } = setup();
 
     await lookup.lookup(CHICKPEAS, []);
 
     const init = fetchFake.mock.calls[0]?.[1];
-    expect(init?.headers).toEqual({ 'User-Agent': 'PantryPWA/0.1', Accept: 'application/json' });
+    expect(new Headers(init?.headers).get('User-Agent')).toBe('PantryPWA/0.1.0');
+  });
+
+  it('carries only the User-Agent and Accept headers, with a 5 second timeout', async () => {
+    const { lookup, fetchFake } = setup();
+
+    await lookup.lookup(CHICKPEAS, []);
+
+    const init = fetchFake.mock.calls[0]?.[1];
+    expect(init?.headers).toEqual({ 'User-Agent': 'PantryPWA/0.1.0', Accept: 'application/json' });
     expect(init?.signal).toBeInstanceOf(AbortSignal);
     expect(init?.credentials).toBeUndefined();
   });
@@ -116,10 +136,19 @@ describe('Open Food Facts client: reading the answer', () => {
     });
   });
 
+  it('reads a numeric quantity', async () => {
+    const { catalog } = setup();
+
+    expect((await catalog.find(CHICKPEAS_GTIN14))?.net_quantity).toBe(425);
+  });
+
   it('accepts a numeric quantity and fills missing fields with unknowns', async () => {
     const { lookup } = setup(() =>
       Promise.resolve(
-        jsonResponse({ status: 1, product: { product_name: 'Beans', product_quantity: 2.5 } }),
+        jsonResponse({
+          status: 'success',
+          product: { product_name: 'Beans', product_quantity: 2.5 },
+        }),
       ),
     );
 
@@ -141,7 +170,7 @@ describe('Open Food Facts client: reading the answer', () => {
       const { lookup } = setup(() =>
         Promise.resolve(
           jsonResponse({
-            status: 1,
+            status: 'success',
             product: { product_name: 'Beans', product_quantity: quantity },
           }),
         ),
@@ -164,7 +193,7 @@ describe('Open Food Facts client: reading the answer', () => {
     const { lookup } = setup(() =>
       Promise.resolve(
         jsonResponse({
-          status: 1,
+          status: 'success',
           product: { product_name: 'Beans', product_quantity_unit: sent },
         }),
       ),
@@ -179,7 +208,7 @@ describe('Open Food Facts client: reading the answer', () => {
     const { lookup } = setup(() =>
       Promise.resolve(
         jsonResponse({
-          status: 1,
+          status: 'success',
           product: {
             product_name: 'Beans',
             brands: { not: 'text' },
@@ -202,7 +231,7 @@ describe('Open Food Facts client: reading the answer', () => {
 
   it('is not found when the product has no name', async () => {
     const { lookup } = setup(() =>
-      Promise.resolve(jsonResponse({ status: 1, product: { product_name: '   ' } })),
+      Promise.resolve(jsonResponse({ status: 'success', product: { product_name: '   ' } })),
     );
 
     const result = await lookup.lookup(CHICKPEAS, []);
@@ -211,22 +240,32 @@ describe('Open Food Facts client: reading the answer', () => {
     expect(result.suggestion).toBeNull();
   });
 
-  it('is not found on an HTTP 404', async () => {
-    const { lookup } = setup(() =>
-      Promise.resolve(jsonResponse({ status: 0, status_verbose: 'product not found' }, 404)),
-    );
+  it('is not found for HTTP 404 with a failure body', async () => {
+    const { catalog, fetchFake } = setup(() => Promise.resolve(jsonResponse(NOT_FOUND_BODY, 404)));
 
-    expect((await lookup.lookup(CHICKPEAS, [])).status).toBe('not_found');
+    expect(await catalog.find(CHICKPEAS_GTIN14)).toBeNull();
+    expect(await catalog.find(CHICKPEAS_GTIN14)).toBeNull();
+    expect(fetchFake).toHaveBeenCalledTimes(1); // the miss is cached
   });
 
-  it('is not found on HTTP 200 with status 0', async () => {
-    const { lookup } = setup(() =>
+  it('is not found for HTTP 200 with result product_not_found', async () => {
+    const { catalog } = setup(() => Promise.resolve(jsonResponse(NOT_FOUND_BODY)));
+
+    expect(await catalog.find(CHICKPEAS_GTIN14)).toBeNull();
+  });
+
+  it('accepts success_with_warnings when a product is present', async () => {
+    const { catalog } = setup(() =>
       Promise.resolve(
-        jsonResponse({ code: CHICKPEAS_OFF_CODE, status: 0, status_verbose: 'product not found' }),
+        jsonResponse({
+          ...FOUND_BODY,
+          status: 'success_with_warnings',
+          warnings: [{ message: { id: 'some_warning' } }],
+        }),
       ),
     );
 
-    expect((await lookup.lookup(CHICKPEAS, [])).status).toBe('not_found');
+    expect(await catalog.find(CHICKPEAS_GTIN14)).toMatchObject({ name: 'Organic Chickpeas' });
   });
 });
 
@@ -258,12 +297,30 @@ describe('Open Food Facts client: when the catalog cannot be used', () => {
     ['not JSON', () => new Response('<html>oops</html>', { status: 200 })],
     ['an array', () => jsonResponse([1, 2, 3])],
     ['null', () => jsonResponse(null)],
-    ['a product that is not an object', () => jsonResponse({ status: 1, product: 'nope' })],
-    ['no product at all', () => jsonResponse({ status: 1 })],
+    ['a product that is not an object', () => jsonResponse({ status: 'success', product: 'nope' })],
+    ['no product at all', () => jsonResponse({ status: 'success' })],
   ])('is unavailable when the body is %s', async (_label, makeResponse) => {
     const { lookup } = setup(() => Promise.resolve(makeResponse()));
 
     expect((await lookup.lookup(CHICKPEAS, [])).status).toBe('unavailable');
+  });
+
+  it('is unavailable for a failure that is not "not found"', async () => {
+    const { catalog } = setup(() =>
+      Promise.resolve(
+        jsonResponse({ status: 'failure', result: { id: 'something_else' }, errors: [] }),
+      ),
+    );
+
+    await expect(catalog.find(CHICKPEAS_GTIN14)).rejects.toBeInstanceOf(CatalogUnavailableError);
+  });
+
+  it('is unavailable for a success without a product', async () => {
+    const { catalog } = setup(() =>
+      Promise.resolve(jsonResponse({ status: 'success', result: { id: 'product_found' } })),
+    );
+
+    await expect(catalog.find(CHICKPEAS_GTIN14)).rejects.toBeInstanceOf(CatalogUnavailableError);
   });
 
   it('does not remember an unavailable answer', async () => {
@@ -302,7 +359,7 @@ describe('Open Food Facts client: cache', () => {
   });
 
   it('remembers a not-found answer too', async () => {
-    const { lookup, fetchFake } = setup(() => Promise.resolve(jsonResponse({ status: 0 }, 404)));
+    const { lookup, fetchFake } = setup(() => Promise.resolve(jsonResponse(NOT_FOUND_BODY, 404)));
 
     await lookup.lookup(CHICKPEAS, []);
     const second = await lookup.lookup(CHICKPEAS, []);
@@ -374,5 +431,17 @@ describe('Open Food Facts client: rate limit', () => {
 
     // The second call (t = 1 s) is still inside the window, so 15 calls are in it again.
     expect((await lookup.lookup(ean13(17), [])).status).toBe('unavailable');
+  });
+});
+
+describe('catalogUserAgent', () => {
+  it('names the app and version, and the public address when there is one', () => {
+    expect(catalogUserAgent('0.1.0', 'https://pantry.example')).toBe(
+      'PantryPWA/0.1.0 (+https://pantry.example)',
+    );
+  });
+
+  it('is only the app name and version without a public address', () => {
+    expect(catalogUserAgent('0.1.0', null)).toBe('PantryPWA/0.1.0');
   });
 });
