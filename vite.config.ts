@@ -20,8 +20,10 @@ export default defineConfig({
         description: 'What is in the household pantry',
         display: 'standalone',
         start_url: '/',
-        theme_color: '#0b5fa5',
-        background_color: '#ffffff',
+        // The manifest holds one colour each, so these are the light theme's. Once the page is
+        // open, the theme-color tags in index.html take over and follow the device's setting.
+        theme_color: '#f6f7f9',
+        background_color: '#f6f7f9',
         icons: [
           { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' },
           { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png' },

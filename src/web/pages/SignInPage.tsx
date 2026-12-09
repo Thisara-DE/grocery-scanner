@@ -41,6 +41,9 @@ export function SignInPage() {
 
   return (
     <section className="sign-in">
+      {/* Decorative: the heading already says what this is. Drawn by CSS rather than an <img>,
+          so this page never holds an image element (the tests check none was slipped in). */}
+      <span className="sign-in-icon" aria-hidden="true" />
       <h1>Pantry</h1>
       <p>Sign in to see the household pantry.</p>
       {errorSentence !== null && (
