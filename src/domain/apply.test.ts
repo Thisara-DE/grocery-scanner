@@ -586,6 +586,72 @@ describe('undo', () => {
     expect(state.stock[0]?.package_count).toBe(5);
   });
 
+  describe('last_counted_at', () => {
+    const T1 = '2026-12-01T09:00:00.000Z';
+    const T2 = '2026-12-02T09:00:00.000Z';
+    const T3 = '2026-12-03T09:00:00.000Z';
+    const T4 = '2026-12-04T09:00:00.000Z';
+
+    /** Applies each command at its own time, so the timestamps can be told apart. */
+    function runAt(...steps: [Command, string][]): PantryState {
+      return steps.reduce((state, [command, at]) => applyCommand(state, command, at), emptyState());
+    }
+
+    it('goes back to the initial count when the recount after it is undone', () => {
+      const state = runAt(
+        [addCommand(1, { quantity: 5, mode: 'initial_count' }), T1],
+        [recountCommand(2, stk(1), 3), T2],
+        [undoCommand(3, 2), T3],
+      );
+
+      expect(state.stock[0]?.last_counted_at).toBe(T1);
+    });
+
+    it('is empty again when the only count is undone', () => {
+      const state = runAt(
+        [addCommand(1, { quantity: 5 }), T1],
+        [recountCommand(2, stk(1), 3), T2],
+        [undoCommand(3, 2), T3],
+      );
+
+      expect(state.stock[0]?.last_counted_at).toBe('');
+    });
+
+    it('keeps a later count when an earlier one is undone', () => {
+      const state = runAt(
+        [addCommand(1, { quantity: 5 }), T1],
+        [recountCommand(2, stk(1), 4), T2],
+        [recountCommand(3, stk(1), 3), T3],
+        [undoCommand(4, 2), T4],
+      );
+
+      expect(state.stock[0]?.last_counted_at).toBe(T3);
+    });
+
+    it('is untouched when a use is undone', () => {
+      const state = runAt(
+        [addCommand(1, { quantity: 5 }), T1],
+        [recountCommand(2, stk(1), 4), T2],
+        [consumeCommand(3, stk(1), 1), T3],
+        [undoCommand(4, 3), T4],
+      );
+
+      expect(state.stock[0]?.last_counted_at).toBe(T2);
+    });
+
+    it('ignores a count that was itself undone earlier', () => {
+      const state = runAt(
+        [addCommand(1, { quantity: 5, mode: 'initial_count' }), T1],
+        [recountCommand(2, stk(1), 4), T2],
+        [undoCommand(3, 2), T3],
+        [recountCommand(4, stk(1), 2), T3],
+        [undoCommand(5, 4), T4],
+      );
+
+      expect(state.stock[0]?.last_counted_at).toBe(T1);
+    });
+  });
+
   it('undoes only the stock that the target changed', () => {
     const state = run(
       addCommand(1, { quantity: 2 }),
