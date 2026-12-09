@@ -33,6 +33,11 @@ export interface Config {
   google: { clientId: string; clientSecret: string } | null;
   /** 32 bytes for the sign-in cookie, or null. */
   sessionKey: Buffer | null;
+  /**
+   * On Railway, where the volume should be mounted (the data file is inside it). main.ts checks
+   * that something is really mounted there before opening the pantry. null elsewhere.
+   */
+  volumeMountPath: string | null;
 }
 
 /** A setting is missing or wrong. The message is written for the person starting the server. */
@@ -219,8 +224,12 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
 
   const dataFile = valueOf(env, 'PANTRY_DATA_FILE') ?? 'data/pantry.json';
   // Railway sets RAILWAY_ENVIRONMENT_ID for every service it runs.
+  let volumeMountPath: string | null = null;
   if (valueOf(env, 'RAILWAY_ENVIRONMENT_ID') !== undefined) {
-    checkDataFileIsOnVolume(dataFile, valueOf(env, 'RAILWAY_VOLUME_MOUNT_PATH'));
+    const mountPath = valueOf(env, 'RAILWAY_VOLUME_MOUNT_PATH');
+    checkDataFileIsOnVolume(dataFile, mountPath);
+    // checkDataFileIsOnVolume throws when it is missing, so it is set here.
+    volumeMountPath = mountPath ?? null;
   }
 
   if (devUserEmail !== undefined && !emailSchema.safeParse(devUserEmail).success) {
@@ -259,5 +268,6 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     publicUrl: parsedPublicUrl,
     google: useGoogle ? { clientId: googleClientId, clientSecret: googleClientSecret } : null,
     sessionKey: parsedSessionKey,
+    volumeMountPath,
   };
 }

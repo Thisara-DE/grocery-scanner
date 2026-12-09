@@ -12,6 +12,7 @@ import { createProductLookup } from './lookup';
 import { catalogUserAgent, createOpenFoodFactsClient } from './open-food-facts';
 import { PantryService } from './service';
 import { StoreCorruptError } from './store';
+import { checkVolumeIsMounted } from './volume';
 
 /** Prints what went wrong in plain words and stops, with a non-zero code so scripts notice. */
 function stopWith(message: string): never {
@@ -56,6 +57,13 @@ function signInSettings(config: Config) {
 
 async function main(): Promise<void> {
   const config = loadConfig(process.env);
+  if (config.volumeMountPath !== null) {
+    // The variable says a volume exists; the mount table says whether it is really there (F9).
+    checkVolumeIsMounted(config.volumeMountPath, () => readFileSync('/proc/self/mounts', 'utf8'));
+    console.log(
+      `Pantry file ${config.dataFile} is on the volume mounted at ${config.volumeMountPath}.`,
+    );
+  }
 
   const service = new PantryService(
     new FileStore(config.dataFile),
