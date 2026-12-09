@@ -23,6 +23,7 @@ describe('loadConfig defaults', () => {
       publicUrl: null,
       google: null,
       sessionKey: null,
+      volumeMountPath: null,
     });
   });
 
@@ -57,6 +58,7 @@ describe('loadConfig defaults', () => {
       publicUrl: null,
       google: null,
       sessionKey: null,
+      volumeMountPath: null,
     });
   });
 
@@ -343,6 +345,8 @@ describe('loadConfig Railway volume', () => {
     const config = loadConfig({ ...railway, PANTRY_DATA_FILE: '/data/pantry.json' });
 
     expect(config.dataFile).toBe('/data/pantry.json');
+    // main.ts then checks that something is really mounted there (volume.ts).
+    expect(config.volumeMountPath).toBe('/data');
   });
 
   it('refuses a Railway service with no volume', () => {
@@ -374,5 +378,6 @@ describe('loadConfig Railway volume', () => {
     });
 
     expect(config.dataFile).toBe('/elsewhere/pantry.json');
+    expect(config.volumeMountPath).toBeNull();
   });
 });
