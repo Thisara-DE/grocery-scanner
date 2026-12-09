@@ -1,3 +1,4 @@
+import { AuthorizationResponseError } from 'openid-client';
 import { describe, expect, it } from 'vitest';
 import {
   createGoogleIdentityProvider,
@@ -237,9 +238,16 @@ describe('finish', () => {
   });
 
   it('throws SignInError when Google reports an error', async () => {
-    const { result } = await finishWith({}, () => ({ error: 'access_denied' }));
+    // Real Google sends the state back with an error, so the error itself is what gets reported.
+    const { result } = await finishWith({}, (transaction) => ({
+      error: 'access_denied',
+      state: transaction.state,
+    }));
 
-    await expect(result).rejects.toBeInstanceOf(SignInError);
+    const error = await result.catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(SignInError);
+    expect((error as SignInError).message).toContain('access_denied');
   });
 
   it('throws SignInError when the ID token has a different nonce', async () => {
@@ -295,12 +303,15 @@ describe('finish', () => {
   });
 
   it('keeps the original error as the cause', async () => {
-    const { result } = await finishWith({}, () => ({ error: 'access_denied' }));
+    const { result } = await finishWith({}, (transaction) => ({
+      error: 'access_denied',
+      state: transaction.state,
+    }));
 
     const error = await result.catch((caught: unknown) => caught);
 
     expect(error).toBeInstanceOf(SignInError);
-    expect((error as SignInError).cause).toBeInstanceOf(Error);
+    expect((error as SignInError).cause).toBeInstanceOf(AuthorizationResponseError);
   });
 });
 
@@ -339,8 +350,12 @@ describe('SignInError', () => {
     await provider
       .finish(callbackUrl({ code: 'used-code', state: transaction.state }), transaction)
       .catch(collect);
-    await provider.finish(callbackUrl({ error: 'access_denied' }), transaction).catch(collect);
+    // The error code from the callback URL ends up in the message, so this leg must really run.
+    await provider
+      .finish(callbackUrl({ error: 'access_denied', state: transaction.state }), transaction)
+      .catch(collect);
 
+    expect(messages.some((message) => message.includes('access_denied'))).toBe(true);
     expect(messages.length).toBeGreaterThan(0);
     for (const message of messages) expect(message).not.toContain(CLIENT_SECRET);
   });
