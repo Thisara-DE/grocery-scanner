@@ -1,6 +1,7 @@
 // Reads the server settings from environment variables and checks them, so a typo stops the
 // server at start-up with a message that names the variable, not later with a strange failure.
 
+import path from 'node:path';
 import { z } from 'zod';
 import { isLoopbackHost } from './auth';
 
@@ -25,6 +26,13 @@ export interface Config {
    * HOST is not this computer, and ALLOW_DEV_LOGIN_ON_NETWORK=true. main.ts warns loudly.
    */
   devLoginOnNetwork: boolean;
+  /** How people sign in. 'none' means every inventory request is refused. */
+  signIn: 'google' | 'development' | 'none';
+  /** The app's public origin, e.g. "https://pantry.up.railway.app" (no trailing slash), or null. */
+  publicUrl: string | null;
+  google: { clientId: string; clientSecret: string } | null;
+  /** 32 bytes for the sign-in cookie, or null. */
+  sessionKey: Buffer | null;
 }
 
 /** A setting is missing or wrong. The message is written for the person starting the server. */
@@ -103,17 +111,118 @@ function parseProductLookup(text: string | undefined): 'on' | 'off' {
   throw new ConfigError(`PRODUCT_LOOKUP must be "on" or "off", but it is "${text}"`);
 }
 
+/** The address the app is reached at, reduced to its origin so later code can compare it exactly. */
+function parsePublicUrl(text: string): string {
+  const notAnOrigin = new ConfigError(
+    'PUBLIC_URL must be an address like https://pantry.example with nothing after the host',
+  );
+  let url: URL;
+  try {
+    url = new URL(text);
+  } catch {
+    throw notAnOrigin;
+  }
+  // A bare host such as "https://pantry.example" parses with the path "/", which is fine.
+  if (url.origin === 'null' || url.pathname !== '/' || url.search !== '' || url.hash !== '') {
+    throw notAnOrigin;
+  }
+  // Plain http would send the sign-in cookie in the clear, so only this computer may use it.
+  const isLocal = url.hostname === 'localhost' || url.hostname === '127.0.0.1';
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && isLocal)) {
+    throw new ConfigError(
+      'PUBLIC_URL must start with https:// (http:// is allowed only for localhost)',
+    );
+  }
+  return url.origin;
+}
+
+/** 64 hex characters are 32 random bytes. The message never shows the value: it is a secret. */
+function parseSessionKey(text: string): Buffer {
+  if (!/^[0-9a-f]{64}$/i.test(text)) {
+    throw new ConfigError('SESSION_KEY must be 64 hexadecimal characters (32 random bytes)');
+  }
+  return Buffer.from(text, 'hex');
+}
+
+/**
+ * On Railway the disk is wiped at every deploy except a mounted volume, so a data file anywhere
+ * else would silently lose the pantry. posix paths keep this check the same on any computer.
+ */
+function checkDataFileIsOnVolume(dataFile: string, mountPath: string | undefined): void {
+  if (mountPath === undefined) {
+    throw new ConfigError(
+      'No volume is attached to this Railway service, so the pantry would be lost at the next deploy. ' +
+        'Attach a volume and put PANTRY_DATA_FILE inside it',
+    );
+  }
+  const relative = path.posix.relative(mountPath, path.posix.normalize(dataFile));
+  const inside =
+    path.posix.isAbsolute(dataFile) &&
+    relative !== '' &&
+    relative !== '..' &&
+    !relative.startsWith('../');
+  if (!inside) {
+    throw new ConfigError(
+      `PANTRY_DATA_FILE "${dataFile}" is outside the volume at "${mountPath}", so the pantry would be lost at the next deploy`,
+    );
+  }
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv): Config {
   const nodeEnv = valueOf(env, 'NODE_ENV') ?? 'development';
-  // Without Google sign-in the only way in is the development login, which must never be public.
   // Compared without regard to case, so "Production" cannot slip past.
-  if (nodeEnv.toLowerCase() === 'production') {
-    throw new ConfigError('Google sign-in is not implemented; refusing to start in production');
-  }
+  const production = nodeEnv.toLowerCase() === 'production';
 
   const port = valueOf(env, 'PORT');
   const devUserEmail = valueOf(env, 'DEV_USER_EMAIL');
   const timeZone = valueOf(env, 'HOUSEHOLD_TIMEZONE');
+  const publicUrl = valueOf(env, 'PUBLIC_URL');
+  const googleClientId = valueOf(env, 'GOOGLE_CLIENT_ID');
+  const googleClientSecret = valueOf(env, 'GOOGLE_CLIENT_SECRET');
+  const sessionKey = valueOf(env, 'SESSION_KEY');
+
+  if (production) {
+    // The development login treats every request as the household, so it must never be public.
+    if (devUserEmail !== undefined) {
+      throw new ConfigError(
+        'DEV_USER_EMAIL must not be set in production: the development login would let anyone in',
+      );
+    }
+    // Checked in this order, so the first one missing is the one named.
+    const required = {
+      PUBLIC_URL: publicUrl,
+      GOOGLE_CLIENT_ID: googleClientId,
+      GOOGLE_CLIENT_SECRET: googleClientSecret,
+      SESSION_KEY: sessionKey,
+      HOUSEHOLD_TIMEZONE: timeZone,
+    };
+    for (const [name, value] of Object.entries(required)) {
+      if (value === undefined) throw new ConfigError(`${name} is required in production`);
+    }
+  }
+
+  if ((googleClientId !== undefined) !== (googleClientSecret !== undefined)) {
+    throw new ConfigError('GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET must be set together');
+  }
+  const useGoogle = googleClientId !== undefined && googleClientSecret !== undefined;
+  if (useGoogle) {
+    if (devUserEmail !== undefined) {
+      throw new ConfigError('Set either the Google sign-in values or DEV_USER_EMAIL, not both');
+    }
+    if (publicUrl === undefined)
+      throw new ConfigError('PUBLIC_URL is required with Google sign-in');
+    if (sessionKey === undefined)
+      throw new ConfigError('SESSION_KEY is required with Google sign-in');
+  }
+  const parsedPublicUrl = publicUrl === undefined ? null : parsePublicUrl(publicUrl);
+  const parsedSessionKey = sessionKey === undefined ? null : parseSessionKey(sessionKey);
+
+  const dataFile = valueOf(env, 'PANTRY_DATA_FILE') ?? 'data/pantry.json';
+  // Railway sets RAILWAY_ENVIRONMENT_ID for every service it runs.
+  if (valueOf(env, 'RAILWAY_ENVIRONMENT_ID') !== undefined) {
+    checkDataFileIsOnVolume(dataFile, valueOf(env, 'RAILWAY_VOLUME_MOUNT_PATH'));
+  }
+
   if (devUserEmail !== undefined && !emailSchema.safeParse(devUserEmail).success) {
     throw new ConfigError(`DEV_USER_EMAIL "${devUserEmail}" is not a valid email`);
   }
@@ -134,7 +243,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
   return {
     port: port === undefined ? 3000 : parsePort(port),
     host,
-    dataFile: valueOf(env, 'PANTRY_DATA_FILE') ?? 'data/pantry.json',
+    dataFile,
     allowlist: parseAllowlist(valueOf(env, 'HOUSEHOLD_ALLOWLIST')),
     devUserEmail: devUserEmail ?? null,
     timeZone:
@@ -146,5 +255,9 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     demo: parseDemo(valueOf(env, 'PANTRY_DEMO')),
     productLookup: parseProductLookup(valueOf(env, 'PRODUCT_LOOKUP')),
     devLoginOnNetwork,
+    signIn: useGoogle ? 'google' : devUserEmail !== undefined ? 'development' : 'none',
+    publicUrl: parsedPublicUrl,
+    google: useGoogle ? { clientId: googleClientId, clientSecret: googleClientSecret } : null,
+    sessionKey: parsedSessionKey,
   };
 }

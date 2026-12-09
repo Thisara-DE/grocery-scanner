@@ -38,19 +38,23 @@ the window). The two you need:
 - `HOUSEHOLD_ALLOWLIST`: who may use the pantry, comma separated.
 - `DEV_USER_EMAIL`: who the server treats you as (the development login).
 
-Google sign-in is not built yet, so the server refuses to start with `NODE_ENV=production`.
+In production (`NODE_ENV=production`) the server refuses to start unless the Google sign-in settings below are all set, and it refuses `DEV_USER_EMAIL`.
 Optional settings, with their defaults (restart the server after editing `.env`; it reads the file when it starts):
 
-| Variable                     | Default            | Meaning                                                                 |
-| ---------------------------- | ------------------ | ----------------------------------------------------------------------- |
-| `PORT`                       | `3000`             | The port the server listens on.                                         |
-| `HOST`                       | `127.0.0.1`        | Which network address it listens on. See "Running it" below.            |
-| `PANTRY_DATA_FILE`           | `data/pantry.json` | Where the pantry is saved.                                              |
-| `WEB_ROOT`                   | `dist/web`         | The built app. If the folder is missing the server runs API-only.       |
-| `HOUSEHOLD_TIMEZONE`         | this computer's    | Decides what "today" is, e.g. `America/Chicago`.                        |
-| `PRODUCT_LOOKUP`             | `on`               | `off` stops the server asking Open Food Facts about scanned barcodes.   |
-| `PANTRY_DEMO`                | unset              | `true` shows the "Demo data" banner. Set by `npm run demo`, not by you. |
-| `ALLOW_DEV_LOGIN_ON_NETWORK` | unset              | `true` lets `HOST` be reachable from other devices. See "Running it".   |
+| Variable                     | Default            | Meaning                                                                                                                                                      |
+| ---------------------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `PORT`                       | `3000`             | The port the server listens on.                                                                                                                              |
+| `HOST`                       | `127.0.0.1`        | Which network address it listens on. See "Running it" below.                                                                                                 |
+| `PANTRY_DATA_FILE`           | `data/pantry.json` | Where the pantry is saved.                                                                                                                                   |
+| `WEB_ROOT`                   | `dist/web`         | The built app. If the folder is missing the server runs API-only.                                                                                            |
+| `HOUSEHOLD_TIMEZONE`         | this computer's    | Decides what "today" is, e.g. `America/Chicago`. Required in production.                                                                                     |
+| `PRODUCT_LOOKUP`             | `on`               | `off` stops the server asking Open Food Facts about scanned barcodes.                                                                                        |
+| `PANTRY_DEMO`                | unset              | `true` shows the "Demo data" banner. Set by `npm run demo`, not by you.                                                                                      |
+| `ALLOW_DEV_LOGIN_ON_NETWORK` | unset              | `true` lets `HOST` be reachable from other devices. See "Running it".                                                                                        |
+| `PUBLIC_URL`                 | unset              | The app's address, e.g. `https://pantry.example`, with nothing after the host. `http://` only for localhost. Required in production and with Google sign-in. |
+| `GOOGLE_CLIENT_ID`           | unset              | Google sign-in. Set with `GOOGLE_CLIENT_SECRET`. Required in production.                                                                                     |
+| `GOOGLE_CLIENT_SECRET`       | unset              | Google sign-in. Keep it secret. Required in production.                                                                                                      |
+| `SESSION_KEY`                | unset              | 64 hexadecimal characters (32 random bytes) that protect the sign-in cookie. Keep it secret. Required in production and with Google sign-in.                 |
 
 ## Running it
 

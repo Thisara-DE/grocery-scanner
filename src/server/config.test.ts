@@ -19,6 +19,10 @@ describe('loadConfig defaults', () => {
       demo: false,
       productLookup: 'on',
       devLoginOnNetwork: false,
+      signIn: 'none',
+      publicUrl: null,
+      google: null,
+      sessionKey: null,
     });
   });
 
@@ -49,6 +53,10 @@ describe('loadConfig defaults', () => {
       demo: true,
       productLookup: 'off',
       devLoginOnNetwork: true,
+      signIn: 'development',
+      publicUrl: null,
+      google: null,
+      sessionKey: null,
     });
   });
 
@@ -175,25 +183,196 @@ describe('loadConfig development login and HOST', () => {
   );
 });
 
+const production = {
+  NODE_ENV: 'production',
+  HOUSEHOLD_ALLOWLIST: 'one@example.com',
+  PUBLIC_URL: 'https://pantry.example',
+  GOOGLE_CLIENT_ID: 'id',
+  GOOGLE_CLIENT_SECRET: 'secret',
+  SESSION_KEY: 'ab'.repeat(32),
+  HOUSEHOLD_TIMEZONE: 'America/New_York',
+};
+
+const devLoginRefusal =
+  'DEV_USER_EMAIL must not be set in production: the development login would let anyone in';
+
 describe('loadConfig in production', () => {
+  it('starts in production with every required value', () => {
+    const config = loadConfig(production);
+
+    expect(config.signIn).toBe('google');
+    expect(config.publicUrl).toBe('https://pantry.example');
+    expect(config.google).toEqual({ clientId: 'id', clientSecret: 'secret' });
+    expect(config.sessionKey).toEqual(Buffer.from('ab'.repeat(32), 'hex'));
+  });
+
   it.each(['Production', 'PRODUCTION', ' production '])(
-    'refuses NODE_ENV=%j however it is written',
+    'treats NODE_ENV=%j as production however it is written',
     (value) => {
-      expect(() => loadConfig({ ...valid, NODE_ENV: value })).toThrow(
-        'Google sign-in is not implemented; refusing to start in production',
+      const env = { ...production, NODE_ENV: value, DEV_USER_EMAIL: 'me@example.com' };
+
+      expect(() => loadConfig(env)).toThrow(devLoginRefusal);
+    },
+  );
+
+  it('refuses the development login', () => {
+    expect(() => loadConfig({ ...production, DEV_USER_EMAIL: 'me@example.com' })).toThrow(
+      devLoginRefusal,
+    );
+  });
+
+  it.each([
+    'PUBLIC_URL',
+    'GOOGLE_CLIENT_ID',
+    'GOOGLE_CLIENT_SECRET',
+    'SESSION_KEY',
+    'HOUSEHOLD_TIMEZONE',
+  ])('requires %s', (name) => {
+    expect(() => loadConfig({ ...production, [name]: undefined })).toThrow(
+      `${name} is required in production`,
+    );
+    expect(() => loadConfig({ ...production, [name]: ' ' })).toThrow(
+      `${name} is required in production`,
+    );
+  });
+
+  it('names the first missing value, in the order of the list', () => {
+    expect(() =>
+      loadConfig({ NODE_ENV: 'production', HOUSEHOLD_ALLOWLIST: 'one@example.com' }),
+    ).toThrow('PUBLIC_URL is required in production');
+  });
+
+  it('never echoes the session key', () => {
+    const attempt = () => loadConfig({ ...production, SESSION_KEY: 'not-a-key-SECRET' });
+
+    expect(attempt).toThrow('SESSION_KEY must be 64 hexadecimal characters (32 random bytes)');
+    expect(attempt).not.toThrow(/SECRET/);
+  });
+});
+
+describe('loadConfig Google sign-in', () => {
+  const google = {
+    ...valid,
+    PUBLIC_URL: 'https://pantry.example',
+    GOOGLE_CLIENT_ID: 'id',
+    GOOGLE_CLIENT_SECRET: 'secret',
+    SESSION_KEY: 'ab'.repeat(32),
+  };
+
+  it('uses Google sign-in outside production too', () => {
+    const config = loadConfig(google);
+
+    expect(config.signIn).toBe('google');
+    expect(config.nodeEnv).toBe('development');
+    expect(config.google).toEqual({ clientId: 'id', clientSecret: 'secret' });
+  });
+
+  it.each([
+    ['GOOGLE_CLIENT_SECRET', 'GOOGLE_CLIENT_ID'],
+    ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET'],
+  ])('refuses Google values with %s missing', (missing) => {
+    expect(() => loadConfig({ ...google, [missing]: undefined })).toThrow(
+      'GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET must be set together',
+    );
+  });
+
+  it('refuses Google values together with DEV_USER_EMAIL', () => {
+    expect(() => loadConfig({ ...google, DEV_USER_EMAIL: 'me@example.com' })).toThrow(
+      'Set either the Google sign-in values or DEV_USER_EMAIL, not both',
+    );
+  });
+
+  it.each(['PUBLIC_URL', 'SESSION_KEY'])('requires %s with Google sign-in', (name) => {
+    expect(() => loadConfig({ ...google, [name]: undefined })).toThrow(
+      `${name} is required with Google sign-in`,
+    );
+  });
+});
+
+describe('loadConfig PUBLIC_URL', () => {
+  it('stores only the origin of PUBLIC_URL', () => {
+    expect(loadConfig({ ...production, PUBLIC_URL: 'https://pantry.example/' }).publicUrl).toBe(
+      'https://pantry.example',
+    );
+  });
+
+  it.each([
+    'not a url',
+    'https://pantry.example/app',
+    'https://pantry.example?x=1',
+    'https://pantry.example/#top',
+  ])('refuses PUBLIC_URL %s', (value) => {
+    expect(() => loadConfig({ ...production, PUBLIC_URL: value })).toThrow(
+      'PUBLIC_URL must be an address like https://pantry.example with nothing after the host',
+    );
+  });
+
+  it.each(['http://localhost:3000', 'http://127.0.0.1:3000'])('allows http for %s', (value) => {
+    expect(loadConfig({ ...production, PUBLIC_URL: value }).publicUrl).toBe(value);
+  });
+
+  it.each(['http://pantry.example', 'ftp://pantry.example'])('refuses %s', (value) => {
+    expect(() => loadConfig({ ...production, PUBLIC_URL: value })).toThrow(
+      'PUBLIC_URL must start with https:// (http:// is allowed only for localhost)',
+    );
+  });
+});
+
+describe('loadConfig SESSION_KEY', () => {
+  it.each(['ab'.repeat(31), 'ab'.repeat(33), 'zz'.repeat(32)])('refuses %s', (value) => {
+    expect(() => loadConfig({ ...production, SESSION_KEY: value })).toThrow(
+      'SESSION_KEY must be 64 hexadecimal characters (32 random bytes)',
+    );
+  });
+
+  it('accepts a session key with upper-case hex and a trailing newline', () => {
+    const config = loadConfig({ ...production, SESSION_KEY: 'AB'.repeat(32) + '\n' });
+
+    expect(config.sessionKey).toEqual(Buffer.from('ab'.repeat(32), 'hex'));
+  });
+});
+
+describe('loadConfig Railway volume', () => {
+  const railway = {
+    ...production,
+    RAILWAY_ENVIRONMENT_ID: 'env',
+    RAILWAY_VOLUME_MOUNT_PATH: '/data',
+  };
+
+  it('accepts a data file inside the volume', () => {
+    const config = loadConfig({ ...railway, PANTRY_DATA_FILE: '/data/pantry.json' });
+
+    expect(config.dataFile).toBe('/data/pantry.json');
+  });
+
+  it('refuses a Railway service with no volume', () => {
+    const env = {
+      ...railway,
+      RAILWAY_VOLUME_MOUNT_PATH: undefined,
+      PANTRY_DATA_FILE: '/data/p.json',
+    };
+
+    expect(() => loadConfig(env)).toThrow(
+      'No volume is attached to this Railway service, so the pantry would be lost at the next deploy. Attach a volume and put PANTRY_DATA_FILE inside it',
+    );
+  });
+
+  it.each(['/data/../etc/x.json', '/database/pantry.json', 'data/pantry.json', '/data'])(
+    'refuses the data file %s, which is not inside the volume',
+    (file) => {
+      expect(() => loadConfig({ ...railway, PANTRY_DATA_FILE: file })).toThrow(
+        `PANTRY_DATA_FILE "${file}" is outside the volume at "/data", so the pantry would be lost at the next deploy`,
       );
     },
   );
 
-  it('refuses to start, because Google sign-in does not exist yet', () => {
-    expect(() => loadConfig({ ...valid, NODE_ENV: 'production' })).toThrow(
-      'Google sign-in is not implemented; refusing to start in production',
-    );
-  });
+  it('checks nothing without RAILWAY_ENVIRONMENT_ID', () => {
+    const config = loadConfig({
+      ...production,
+      RAILWAY_VOLUME_MOUNT_PATH: '/data',
+      PANTRY_DATA_FILE: '/elsewhere/pantry.json',
+    });
 
-  it('refuses even when the rest of the settings are wrong', () => {
-    expect(() => loadConfig({ NODE_ENV: 'production' })).toThrow(
-      'Google sign-in is not implemented; refusing to start in production',
-    );
+    expect(config.dataFile).toBe('/elsewhere/pantry.json');
   });
 });
