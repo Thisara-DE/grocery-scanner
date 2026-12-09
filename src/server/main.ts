@@ -71,6 +71,11 @@ async function main(): Promise<void> {
     console.log(
       `Pantry file ${config.dataFile} is on the volume mounted at ${config.volumeMountPath}.`,
     );
+  } else {
+    // Said out loud, so a volume check that was skipped can never look like one that passed (F6).
+    console.log(
+      `Not running on Railway, so no volume checks were made. Pantry file: ${config.dataFile}.`,
+    );
   }
 
   const service = new PantryService(

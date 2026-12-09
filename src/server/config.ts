@@ -173,6 +173,26 @@ function checkDataFileIsOnVolume(dataFile: string, mountPath: string | undefined
   }
 }
 
+/**
+ * Variables Railway sets in every service it runs. Any one of them counts, so a single renamed or
+ * missing variable cannot quietly switch the volume checks off. The CLI's own RAILWAY_TOKEN and
+ * RAILWAY_API_TOKEN are left out: a developer's shell may hold them on any computer.
+ */
+const RAILWAY_RUNTIME_VARIABLES = [
+  'RAILWAY_ENVIRONMENT_ID',
+  'RAILWAY_ENVIRONMENT_NAME',
+  'RAILWAY_PROJECT_ID',
+  'RAILWAY_SERVICE_ID',
+  'RAILWAY_DEPLOYMENT_ID',
+  'RAILWAY_REPLICA_ID',
+  'RAILWAY_VOLUME_MOUNT_PATH',
+  'RAILWAY_VOLUME_NAME',
+] as const;
+
+function isOnRailway(env: NodeJS.ProcessEnv): boolean {
+  return RAILWAY_RUNTIME_VARIABLES.some((name) => valueOf(env, name) !== undefined);
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv): Config {
   const nodeEnv = valueOf(env, 'NODE_ENV') ?? 'development';
   // Compared without regard to case, so "Production" cannot slip past.
@@ -223,9 +243,8 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
   const parsedSessionKey = sessionKey === undefined ? null : parseSessionKey(sessionKey);
 
   const dataFile = valueOf(env, 'PANTRY_DATA_FILE') ?? 'data/pantry.json';
-  // Railway sets RAILWAY_ENVIRONMENT_ID for every service it runs.
   let volumeMountPath: string | null = null;
-  if (valueOf(env, 'RAILWAY_ENVIRONMENT_ID') !== undefined) {
+  if (isOnRailway(env)) {
     const mountPath = valueOf(env, 'RAILWAY_VOLUME_MOUNT_PATH');
     checkDataFileIsOnVolume(dataFile, mountPath);
     // checkDataFileIsOnVolume throws when it is missing, so it is set here.
