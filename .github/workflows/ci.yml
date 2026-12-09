@@ -1,0 +1,36 @@
+# Runs every check on each pull request and on main. Railway waits for this to pass on main
+# before it deploys, so a red run on main means production stays on the last good version.
+
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# A newer push to the same pull request cancels the run that is now out of date. Runs on main are
+# never cancelled: Railway skips the deploy of a commit whose only workflow run was cancelled.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+
+      # The end-to-end tests drive a real Chromium against the built app (Playwright).
+      - run: npx playwright install --with-deps chromium
+      - run: npm run e2e
