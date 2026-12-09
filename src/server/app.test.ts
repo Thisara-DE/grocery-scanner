@@ -67,7 +67,7 @@ describe('GET /api/health', () => {
     const response = await app.inject({ method: 'GET', url: '/api/health' });
 
     expect(response.statusCode).toBe(200);
-    expect(response.json()).toEqual({ status: 'ok', demo: false });
+    expect(response.json()).toEqual({ status: 'ok', demo: false, googleSignIn: false });
   });
 
   it('says whether the server is showing demo data', async () => {
@@ -75,7 +75,39 @@ describe('GET /api/health', () => {
 
     const response = await app.inject({ method: 'GET', url: '/api/health' });
 
-    expect(response.json()).toEqual({ status: 'ok', demo: true });
+    expect(response.json()).toEqual({ status: 'ok', demo: true, googleSignIn: false });
+  });
+});
+
+describe('GET /api/session', () => {
+  it('names the signed-in person, who cannot sign out under the development login', async () => {
+    const { app } = await startApp();
+
+    const response = await app.inject({ method: 'GET', url: '/api/session' });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ email: ALLOWED, canSignOut: false });
+  });
+
+  it('is 401 for a stranger', async () => {
+    const { app } = await startApp({ authenticator: () => Promise.resolve(null) });
+
+    const response = await app.inject({ method: 'GET', url: '/api/session' });
+
+    expect(response.statusCode).toBe(401);
+  });
+});
+
+describe('Google sign-in routes under the development login', () => {
+  it('do not exist: 401 for a stranger, 404 for the household, as for any unknown path', async () => {
+    const stranger = await startApp({ authenticator: () => Promise.resolve(null) });
+    const member = await startApp();
+
+    const strangerResponse = await stranger.app.inject({ method: 'GET', url: '/auth/google' });
+    const memberResponse = await member.app.inject({ method: 'GET', url: '/auth/google' });
+
+    expect(strangerResponse.statusCode).toBe(401);
+    expect(memberResponse.statusCode).toBe(404);
   });
 });
 

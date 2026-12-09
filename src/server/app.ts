@@ -3,9 +3,11 @@
 //
 // Routes:
 //   GET  /api/health      no sign-in needed
+//   GET  /api/session     who is signed in, and whether they can sign out
 //   GET  /api/pantry      the pantry snapshot
 //   POST /api/operations  one command (add, use, recount, undo, ...)
 //   POST /api/lookup      what the pantry knows about a scanned code
+// With Google sign-in on, auth-routes.ts adds /auth/google, /auth/google/callback and /auth/signout.
 //
 // With a `webRoot` it also serves the built web app from the same address, so the browser needs
 // no CORS setup: the files, and index.html for every page address (the app draws the page).
@@ -27,14 +29,35 @@ import { z } from 'zod';
 import { RuleError } from '../domain/apply';
 import { MAX_SCAN_LENGTH } from '../domain/barcode';
 import { CommandSchema } from '../domain/commands';
+import { registerAuthRoutes } from './auth-routes';
 import { hostnameOf, normalizeEmail, normalizeHost, type Authenticator } from './auth';
+import type { IdentityProvider } from './identity';
 import type { ProductLookup } from './lookup';
 import { OperationConflictError, type PantryService } from './service';
+import { registerSession, sessionAuthenticator } from './session';
 
-export interface AppDependencies {
+/** Who signs in: exactly one of these. Giving both, or neither, does not compile. */
+type SignInDependencies =
+  | {
+      /** The development login (or nobody at all). */
+      authenticator: Authenticator;
+      google?: never;
+    }
+  | {
+      authenticator?: never;
+      /** Google sign-in: the people come back from Google with a session cookie. */
+      google: {
+        provider: IdentityProvider;
+        /** The 32-byte key that encrypts the cookie. */
+        sessionKey: Buffer;
+        /** The address the app is reached at (an origin, no trailing slash). */
+        publicUrl: string;
+      };
+    };
+
+export type AppDependencies = {
   service: PantryService;
   lookup: ProductLookup;
-  authenticator: Authenticator;
   /** Emails allowed to use the pantry. Compared lower-case and trimmed. */
   allowlist: string[];
   /** Folder with the built web app (`dist/web`). Left out, the server is API-only. */
@@ -50,7 +73,7 @@ export interface AppDependencies {
   allowedHosts?: string[];
   /** Fastify logger settings. Off by default, so tests stay quiet. */
   logger?: FastifyServerOptions['logger'];
-}
+} & SignInDependencies;
 
 declare module 'fastify' {
   interface FastifyContextConfig {
@@ -60,6 +83,9 @@ declare module 'fastify' {
 }
 
 const BODY_LIMIT_BYTES = 64 * 1024;
+
+/** Methods that only read, so they are not checked for a foreign Origin. */
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 /** An error with a known status and code, thrown anywhere in a request and sent by the handler. */
 class ApiError extends Error {
@@ -104,16 +130,21 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
   app.setSerializerCompiler(serializerCompiler);
 
   const allowed = new Set(deps.allowlist.map(normalizeEmail));
+  const isHousehold = (email: string) => allowed.has(normalizeEmail(email));
 
-  /** Lets a household member through; throws 401 or 403 for anybody else. */
-  async function requireHousehold(request: FastifyRequest): Promise<void> {
-    const email = await deps.authenticator(request);
+  // Google sign-in reads who is asking from the cookie; the development login brings its own.
+  const authenticator = deps.google === undefined ? deps.authenticator : sessionAuthenticator;
+
+  /** Lets a household member through and returns their email; throws 401 or 403 for anybody else. */
+  async function requireHousehold(request: FastifyRequest): Promise<string> {
+    const email = await authenticator(request);
     if (email === null || email.trim() === '') {
       throw new ApiError(401, 'not_signed_in', 'Sign in to use the pantry');
     }
-    if (!allowed.has(normalizeEmail(email))) {
+    if (!isHousehold(email)) {
       throw new ApiError(403, 'not_in_household', 'This account is not part of the household');
     }
+    return email;
   }
 
   // Registered before the sign-in check, so it also covers public routes and unknown paths.
@@ -128,6 +159,23 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
           'This address is not allowed to use the pantry',
         );
       }
+    });
+  }
+
+  // The cookie is decoded by the session plugin's own onRequest hook, so the plugin is registered
+  // (and awaited) before the guard below is added: hooks run in the order they were added.
+  if (deps.google !== undefined) {
+    const { sessionKey, publicUrl } = deps.google;
+    await registerSession(app, { key: sessionKey, publicUrl });
+
+    // A browser sends the cookie along with a form posted from any site. The cookie is SameSite=Lax,
+    // which already holds those back, and this is the second lock: a change that names a different
+    // Origin than this app is refused. A request with no Origin header (curl, a same-site GET) is
+    // not made by a page on another site, so it passes.
+    app.addHook('onRequest', async (request) => {
+      const origin = request.headers.origin;
+      if (SAFE_METHODS.has(request.method) || origin === undefined || origin === publicUrl) return;
+      throw new ApiError(403, 'origin_not_allowed', 'This request came from another site');
     });
   }
 
@@ -195,6 +243,13 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
   api.get('/api/health', { config: { public: true } }, () => ({
     status: 'ok',
     demo: deps.demo ?? false,
+    googleSignIn: deps.google !== undefined,
+  }));
+
+  api.get('/api/session', async (request) => ({
+    email: await requireHousehold(request),
+    // Under the development login there is no session to end.
+    canSignOut: deps.google !== undefined,
   }));
 
   api.get('/api/pantry', () => deps.service.snapshot());
@@ -219,6 +274,14 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     deps.lookup.lookup(request.body.raw, deps.service.snapshot().products),
   );
 
+  if (deps.google !== undefined) {
+    registerAuthRoutes(app, {
+      provider: deps.google.provider,
+      publicUrl: deps.google.publicUrl,
+      isHousehold,
+    });
+  }
+
   if (deps.webRoot !== undefined) serveWebApp(app, path.resolve(deps.webRoot), requireHousehold);
 
   return app;
@@ -235,7 +298,7 @@ function isHashedAsset(webRoot: string, filePath: string): boolean {
 function serveWebApp(
   app: FastifyInstance,
   webRoot: string,
-  requireHousehold: (request: FastifyRequest) => Promise<void>,
+  requireHousehold: (request: FastifyRequest) => Promise<unknown>,
 ): void {
   // A separate scope, so the "public" mark below applies only to the web app's own routes.
   void app.register(async (web) => {

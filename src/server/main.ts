@@ -4,8 +4,9 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { buildApp } from './app';
 import { devAllowedHostnames, devAuthenticator, signedOutAuthenticator } from './auth';
-import { ConfigError, loadConfig } from './config';
+import { ConfigError, loadConfig, type Config } from './config';
 import { FileStore } from './file-store';
+import { createGoogleIdentityProvider } from './identity';
 import { createProductLookup } from './lookup';
 import { catalogUserAgent, createOpenFoodFactsClient } from './open-food-facts';
 import { PantryService } from './service';
@@ -23,6 +24,33 @@ function appVersion(): string {
     readFileSync(new URL('../../package.json', import.meta.url), 'utf8'),
   ) as { version: string };
   return packageJson.version;
+}
+
+/**
+ * Who signs in. With Google configured, people come back from Google with a session cookie (loadConfig
+ * has already made sure the address and key exist). Otherwise the development login, or nobody.
+ */
+function signInSettings(config: Config) {
+  if (config.signIn === 'google' && config.google && config.publicUrl && config.sessionKey) {
+    return {
+      google: {
+        provider: createGoogleIdentityProvider({
+          clientId: config.google.clientId,
+          clientSecret: config.google.clientSecret,
+          redirectUri: `${config.publicUrl}/auth/google/callback`,
+        }),
+        sessionKey: config.sessionKey,
+        publicUrl: config.publicUrl,
+      },
+    };
+  }
+  return {
+    // With no DEV_USER_EMAIL nobody is signed in, so every inventory request is refused.
+    authenticator:
+      config.devUserEmail === null ? signedOutAuthenticator : devAuthenticator(config.devUserEmail),
+    // The development login is only for this computer: refuse any other Host header.
+    ...(config.devUserEmail === null ? {} : { allowedHosts: devAllowedHostnames(config.host) }),
+  };
 }
 
 async function main(): Promise<void> {
@@ -51,15 +79,11 @@ async function main(): Promise<void> {
         : createOpenFoodFactsClient({
             fetch: globalThis.fetch,
             now: Date.now,
-            userAgent: catalogUserAgent(appVersion(), null), // the public address comes later
+            userAgent: catalogUserAgent(appVersion(), config.publicUrl),
           }),
     ),
-    // With no DEV_USER_EMAIL nobody is signed in, so every inventory request is refused.
-    authenticator:
-      config.devUserEmail === null ? signedOutAuthenticator : devAuthenticator(config.devUserEmail),
     allowlist: config.allowlist,
-    // The development login is only for this computer: refuse any other Host header.
-    ...(config.devUserEmail === null ? {} : { allowedHosts: devAllowedHostnames(config.host) }),
+    ...signInSettings(config),
     demo: config.demo,
     ...(serveWeb ? { webRoot: config.webRoot } : {}),
     logger: true,
