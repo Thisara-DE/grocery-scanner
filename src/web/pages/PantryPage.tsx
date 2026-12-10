@@ -62,7 +62,11 @@ function StockRow({ row }: { row: PantryRow }) {
         <span>Quantity {row.quantity}</span>
         {row.manufacturer_lot !== '' && <span>Lot {row.manufacturer_lot}</span>}
         <span>{dateLabel(row)}</span>
-        {badge !== null && <span className="badge">{badge}</span>}
+        {badge !== null && (
+          <span className={row.date_status === 'passed' ? 'badge badge-passed' : 'badge'}>
+            {badge}
+          </span>
+        )}
       </Link>
     </li>
   );

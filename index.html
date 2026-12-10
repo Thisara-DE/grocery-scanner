@@ -3,6 +3,11 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!-- Follow the device's light or dark setting from the first paint, before the CSS loads,
+         and tint the phone's status bar to match the page background in each. -->
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f6f7f9" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0f1216" />
     <title>Pantry</title>
     <link rel="icon" href="/icons/icon-192.png" />
   </head>
