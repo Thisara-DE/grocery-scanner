@@ -22,6 +22,16 @@ export class OperationConflictError extends Error {
   }
 }
 
+/** What the background sorter is doing, for the Current stock page. */
+export interface SortingStatus {
+  state: 'off' | 'working' | 'paused';
+  /** Products the sorter has stopped trying. */
+  gaveUp: string[];
+}
+
+/** What the snapshot says before a sorter has been plugged in (or when there is none). */
+const SORTING_OFF: SortingStatus = { state: 'off', gaveUp: [] };
+
 /** What the pages need to draw the pantry. It is a copy: changing it changes nothing. */
 export interface PantrySnapshot {
   products: ProductRecord[];
@@ -33,6 +43,7 @@ export interface PantrySnapshot {
   revision: number;
   /** The household's calendar date, YYYY-MM-DD, in the configured time zone. */
   today: string;
+  sorting: SortingStatus;
 }
 
 export interface ExecuteResult {
@@ -48,6 +59,8 @@ export class PantryService {
   // block the commands behind it.
   private queue: Promise<unknown> = Promise.resolve();
   private readonly dateFormat: Intl.DateTimeFormat;
+  private sortingStatus: () => SortingStatus = () => SORTING_OFF;
+  private readonly committedListeners: Array<(command: Command) => void> = [];
 
   constructor(
     private readonly store: PantryStore,
@@ -75,8 +88,22 @@ export class PantryService {
     }
   }
 
+  /** Replaces where `snapshot` gets the sorter's status. The sorter plugs itself in at start-up. */
+  setSortingStatus(provider: () => SortingStatus): void {
+    this.sortingStatus = provider;
+  }
+
+  /**
+   * Called after every command that was saved (not for a replayed one). A listener that throws is
+   * logged and ignored: the command has already succeeded and the person must not see a failure.
+   */
+  onCommitted(listener: (command: Command) => void): void {
+    this.committedListeners.push(listener);
+  }
+
   snapshot(): PantrySnapshot {
     const state = this.requireState();
+    const sorting = this.sortingStatus();
     return {
       products: structuredClone(state.products),
       stock: structuredClone(state.stock),
@@ -85,6 +112,8 @@ export class PantryService {
       scans: structuredClone(state.scans),
       revision: state.operations.length,
       today: this.dateFormat.format(this.clock()),
+      // A copy, so a caller cannot change the sorter's own list.
+      sorting: { state: sorting.state, gaveUp: [...sorting.gaveUp] },
     };
   }
 
@@ -116,7 +145,18 @@ export class PantryService {
     // The new state is kept only after the store has it. If the store fails, nothing changed.
     await this.store.commit(operation, next);
     this.state = next;
+    this.notifyCommitted(command);
     return { operationId: command.operationId, replayed: false, snapshot: this.snapshot() };
+  }
+
+  private notifyCommitted(command: Command): void {
+    for (const listener of this.committedListeners) {
+      try {
+        listener(command);
+      } catch (error) {
+        console.error('A listener of committed commands failed:', error);
+      }
+    }
   }
 
   private requireState(): PantryState {

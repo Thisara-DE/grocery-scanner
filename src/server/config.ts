@@ -21,6 +21,12 @@ export interface Config {
   demo: boolean;
   /** 'off' never asks Open Food Facts about a scan (used by the end-to-end tests). */
   productLookup: 'on' | 'off';
+  /** The key for Claude, or null when none is set. It must never be logged or put in a message. */
+  anthropicApiKey: string | null;
+  /** The Claude model that sorts products into types. */
+  productSortModel: string;
+  /** True only when PRODUCT_SORTING is not "off", a key is set and demo mode is off. */
+  productSorting: boolean;
   /**
    * True when the development login is open to the network on purpose: DEV_USER_EMAIL is set,
    * HOST is not this computer, and ALLOW_DEV_LOGIN_ON_NETWORK=true. main.ts warns loudly.
@@ -114,6 +120,13 @@ function parseProductLookup(text: string | undefined): 'on' | 'off' {
   if (text === undefined || text === 'on') return 'on';
   if (text === 'off') return 'off';
   throw new ConfigError(`PRODUCT_LOOKUP must be "on" or "off", but it is "${text}"`);
+}
+
+/** Like PRODUCT_LOOKUP. The message names only this variable and its value, never the API key. */
+function parseProductSorting(text: string | undefined): 'on' | 'off' {
+  if (text === undefined || text === 'on') return 'on';
+  if (text === 'off') return 'off';
+  throw new ConfigError(`PRODUCT_SORTING must be "on" or "off", but it is "${text}"`);
 }
 
 /** The address the app is reached at, reduced to its origin so later code can compare it exactly. */
@@ -268,6 +281,14 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     );
   }
 
+  const demo = parseDemo(valueOf(env, 'PANTRY_DEMO'));
+  const anthropicApiKey = valueOf(env, 'ANTHROPIC_API_KEY') ?? null;
+  // Sorting needs a key, and demo data is never sent to Claude.
+  const productSorting =
+    parseProductSorting(valueOf(env, 'PRODUCT_SORTING')) === 'on' &&
+    anthropicApiKey !== null &&
+    !demo;
+
   return {
     port: port === undefined ? 3000 : parsePort(port),
     host,
@@ -280,8 +301,11 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
         : parseTimeZone(timeZone),
     nodeEnv,
     webRoot: valueOf(env, 'WEB_ROOT') ?? 'dist/web',
-    demo: parseDemo(valueOf(env, 'PANTRY_DEMO')),
+    demo,
     productLookup: parseProductLookup(valueOf(env, 'PRODUCT_LOOKUP')),
+    anthropicApiKey,
+    productSortModel: valueOf(env, 'PRODUCT_SORT_MODEL') ?? 'claude-opus-5-5',
+    productSorting,
     devLoginOnNetwork,
     signIn: useGoogle ? 'google' : devUserEmail !== undefined ? 'development' : 'none',
     publicUrl: parsedPublicUrl,

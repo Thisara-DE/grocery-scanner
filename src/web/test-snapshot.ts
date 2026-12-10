@@ -4,10 +4,14 @@
 
 import type { Command } from '../domain/commands';
 import { run } from '../domain/test-helpers';
-import type { PantrySnapshot } from '../server/service';
+import type { PantrySnapshot, SortingStatus } from '../server/service';
 
 /** The snapshot of a pantry built by applying `commands` in order to an empty one. */
-export function snapshotFrom(commands: Command[], today = '2026-12-08'): PantrySnapshot {
+export function snapshotFrom(
+  commands: Command[],
+  today = '2026-12-08',
+  sorting: SortingStatus = { state: 'off', gaveUp: [] },
+): PantrySnapshot {
   const state = run(...commands);
   return {
     products: state.products,
@@ -17,6 +21,7 @@ export function snapshotFrom(commands: Command[], today = '2026-12-08'): PantryS
     scans: state.scans,
     revision: state.operations.length,
     today,
+    sorting,
   };
 }
 

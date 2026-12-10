@@ -12,7 +12,7 @@ import {
   uuid,
   undoCommand,
 } from '../domain/test-helpers';
-import { OperationConflictError, PantryService } from './service';
+import { OperationConflictError, PantryService, type SortingStatus } from './service';
 import { MemoryStore, StoreCorruptError, type PantryStore } from './store';
 
 const clock = () => new Date(NOW);
@@ -288,6 +288,71 @@ describe('PantryService.execute', () => {
     });
   });
 
+  describe('onCommitted', () => {
+    it('fires once per saved command and not for a replayed one', async () => {
+      const service = await startedService();
+      const listener = vi.fn();
+      service.onCommitted(listener);
+
+      await service.execute(addCommand(1));
+      await service.execute(addCommand(1));
+      await service.execute(addCommand(2));
+
+      expect(listener).toHaveBeenCalledTimes(2);
+      expect(listener).toHaveBeenNthCalledWith(
+        1,
+        expect.objectContaining({ operationId: uuid(1) }),
+      );
+      expect(listener).toHaveBeenNthCalledWith(
+        2,
+        expect.objectContaining({ operationId: uuid(2) }),
+      );
+    });
+
+    it('runs after the new state is kept', async () => {
+      const service = await startedService();
+      let revisionSeen = -1;
+      service.onCommitted(() => {
+        revisionSeen = service.snapshot().revision;
+      });
+
+      await service.execute(addCommand(1));
+
+      expect(revisionSeen).toBe(1);
+    });
+
+    it('is not called for a command that failed', async () => {
+      const store = new FlakyStore();
+      const service = await startedService(store);
+      const listener = vi.fn();
+      service.onCommitted(listener);
+
+      store.failuresLeft = 1;
+      await expect(service.execute(addCommand(1))).rejects.toThrow('disk full');
+      await expect(service.execute(consumeCommand(2, stk(9), 1))).rejects.toBeInstanceOf(RuleError);
+
+      expect(listener).not.toHaveBeenCalled();
+    });
+
+    it('a listener that throws does not fail the command, or stop the next listener', async () => {
+      const service = await startedService();
+      const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const after = vi.fn();
+      service.onCommitted(() => {
+        throw new Error('listener broke');
+      });
+      service.onCommitted(after);
+
+      const result = await service.execute(addCommand(1));
+
+      expect(result.replayed).toBe(false);
+      expect(result.snapshot.revision).toBe(1);
+      expect(after).toHaveBeenCalledTimes(1);
+      expect(logged).toHaveBeenCalledTimes(1);
+      logged.mockRestore();
+    });
+  });
+
   it('supports undo through the same path', async () => {
     const service = await startedService();
     await service.execute(addCommand(1));
@@ -310,9 +375,38 @@ describe('PantryService.snapshot', () => {
       'products',
       'revision',
       'scans',
+      'sorting',
       'stock',
       'today',
     ]);
+  });
+
+  it('says sorting is off until a provider is set', async () => {
+    const service = await startedService();
+
+    expect(service.snapshot().sorting).toEqual({ state: 'off', gaveUp: [] });
+  });
+
+  it('asks the provider every time, in snapshot and in execute', async () => {
+    const service = await startedService();
+    let state: SortingStatus['state'] = 'working';
+    service.setSortingStatus(() => ({ state, gaveUp: ['Salt'] }));
+
+    expect(service.snapshot().sorting).toEqual({ state: 'working', gaveUp: ['Salt'] });
+    state = 'paused';
+    expect(service.snapshot().sorting.state).toBe('paused');
+    expect((await service.execute(addCommand(1))).snapshot.sorting.state).toBe('paused');
+  });
+
+  it('hands out a copy of the given-up list, so a caller cannot change the sorter', async () => {
+    const service = await startedService();
+    const gaveUp = ['Salt'];
+    service.setSortingStatus(() => ({ state: 'working', gaveUp }));
+
+    service.snapshot().sorting.gaveUp.push('Pepper');
+
+    expect(gaveUp).toEqual(['Salt']);
+    expect(service.snapshot().sorting.gaveUp).toEqual(['Salt']);
   });
 
   it('returns copies, so changing one cannot change the service', async () => {
