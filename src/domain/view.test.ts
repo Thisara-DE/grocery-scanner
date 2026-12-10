@@ -12,6 +12,8 @@ import {
   run,
   stk,
   consumeCommand,
+  prd,
+  setCategoryCommand,
 } from './test-helpers';
 
 const TODAY = '2026-12-08';
@@ -81,7 +83,9 @@ describe('buildPantryView: row contents', () => {
         location: 'Pantry',
         quantity: 2,
         manufacturer_lot: 'A1',
+        category: '',
         earliest_date: { date_kind: 'best_before', normalized_date: '2027-06', precision: 'month' },
+        earliest_end: '2027-06-30',
         date_unknown: false,
         date_status: 'later',
         last_counted_at: NOW,
@@ -177,6 +181,34 @@ describe('buildPantryView: dates', () => {
     const [row] = buildPantryView(run(addCommand(1)), TODAY);
 
     expect(row).toMatchObject({ earliest_date: null, date_unknown: true, date_status: 'none' });
+    expect(row?.earliest_end).toBeNull();
+  });
+
+  it('gives the last day the earliest date can mean as earliest_end', () => {
+    const sellBy = { ...bestBefore('2027-06-30', 'day'), dateKind: 'sell_by' };
+    const state = run(
+      addCommand(1, { location: 'A', dates: [bestBefore('2027-02', 'month')] }),
+      addCommand(2, { location: 'B', dates: [bestBefore('2027', 'year')] }),
+      addCommand(3, { location: 'C', dates: [bestBefore('2027-06-20', 'day')] }),
+      addCommand(4, { location: 'D', dates: [sellBy] }), // a sell_by date is not an eating deadline
+    );
+
+    expect(buildPantryView(state, TODAY).map((row) => row.earliest_end)).toEqual([
+      '2027-02-28',
+      '2027-06-20',
+      '2027-12-31',
+      null,
+    ]);
+  });
+
+  it('carries the product type on the row, empty when nobody sorted it', () => {
+    const state = run(
+      addCommand(1, { product: namedProduct('Beans') }),
+      addCommand(2, { product: namedProduct('Rice') }),
+      setCategoryCommand(3, prd(1), 'Canned beans', 'household_action'),
+    );
+
+    expect(buildPantryView(state, TODAY).map((row) => row.category)).toEqual(['Canned beans', '']);
   });
 
   it('keeps a stock with only a sell_by date as "none", but with a known date', () => {
@@ -312,5 +344,17 @@ describe('searchPantry', () => {
 
   it('returns nothing when nothing matches', () => {
     expect(searchPantry(rows, 'zzz')).toEqual([]);
+  });
+
+  it('matches the product type too', () => {
+    const sorted = run(
+      addCommand(1, { product: namedProduct('Chickpeas') }),
+      addCommand(2, { product: namedProduct('Lentils') }),
+      setCategoryCommand(3, prd(2), 'Canned beans', 'household_action'),
+    );
+
+    expect(searchPantry(buildPantryView(sorted, TODAY), 'CANNED').map((row) => row.name)).toEqual([
+      'Lentils',
+    ]);
   });
 });

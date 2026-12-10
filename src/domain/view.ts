@@ -12,9 +12,13 @@ export interface PantryRow {
   size_label: string;
   barcode: string;
   location: string;
+  /** The product's type; '' when nobody has sorted it yet. */
+  category: string;
   quantity: number;
   manufacturer_lot: string;
   earliest_date: { date_kind: DateKind; normalized_date: string; precision: DatePrecision } | null;
+  /** The last day `earliest_date` can mean ('YYYY-MM-DD'), so rows can be compared by date. */
+  earliest_end: string | null;
   date_unknown: boolean;
   date_status: 'passed' | 'within_30_days' | 'later' | 'none';
   last_counted_at: string;
@@ -109,9 +113,11 @@ export function buildPantryView(state: PantryState, today: string): PantryRow[] 
         size_label: hasSize ? `${product.net_quantity} ${product.net_unit}` : '',
         barcode: product.original_barcode,
         location: stock.location,
+        category: product.category,
         quantity: stock.package_count ?? 0,
         manufacturer_lot: stock.manufacturer_lot,
         earliest_date: earliest?.date ?? null,
+        earliest_end: earliest?.end ?? null,
         // Unknown means no date was recorded at all; a sell_by-only stock has a known date.
         date_unknown: stockDates.length === 0,
         date_status: statusFor(earliest?.end ?? null, today, limit),
@@ -135,14 +141,14 @@ export function buildPantryView(state: PantryState, today: string): PantryRow[] 
   return entries.map((entry) => entry.row);
 }
 
-/** Rows whose name, brand, barcode, lot or location contain the query, ignoring case. */
+/** Rows whose name, brand, type, barcode, lot or location contain the query, ignoring case. */
 export function searchPantry(rows: PantryRow[], query: string): PantryRow[] {
   const needle = query.trim().toLowerCase();
   if (needle === '') return [...rows];
 
   return rows.filter((row) =>
-    [row.name, row.brand, row.barcode, row.manufacturer_lot, row.location].some((field) =>
-      field.toLowerCase().includes(needle),
+    [row.name, row.brand, row.category, row.barcode, row.manufacturer_lot, row.location].some(
+      (field) => field.toLowerCase().includes(needle),
     ),
   );
 }
