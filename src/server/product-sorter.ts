@@ -122,8 +122,13 @@ export class ProductSorter {
         this.gaveUp.clear();
       }
     }
-    // A person choosing a type is nothing to sort; everything else may add an unsorted product.
-    if (command.action !== 'set_category') this.requestPass();
+    if (command.action === 'set_category') {
+      // A person's type ends the matter for that product, so it is no longer "given up".
+      if (command.source === 'household_action') this.forget(command.productId);
+      return;
+    }
+    // Anything else may have added a product with no type.
+    this.requestPass();
   }
 
   private forget(productId: string): void {
@@ -144,6 +149,8 @@ export class ProductSorter {
       .then(() => this.runPasses())
       .finally(() => {
         this.running = null;
+        // Work that arrived after the last check for it, but before this pass was marked finished.
+        if (this.rerun && this.started) this.requestPass();
       });
   }
 
@@ -178,7 +185,7 @@ export class ProductSorter {
         .snapshot()
         .products.find(
           (product) =>
-            product.category === '' &&
+            isUnsorted(product) &&
             !this.gaveUp.has(product.product_id) &&
             (this.dueAt.get(product.product_id) ?? 0) <= now,
         ) ?? null
@@ -223,7 +230,7 @@ export class ProductSorter {
     // Look again before writing: a person may have chosen a type while Claude was answering.
     const fresh = this.deps.service.snapshot();
     const current = fresh.products.find((candidate) => candidate.product_id === id);
-    if (current === undefined || current.category !== '') return;
+    if (current === undefined || !isUnsorted(current)) return;
 
     try {
       await this.deps.service.execute({
@@ -238,10 +245,8 @@ export class ProductSorter {
     } catch (error) {
       // A person got there first, in the moment between the look and the save. Their type stays.
       if (error instanceof RuleError && error.code === 'category_set_by_person') return;
-      this.failedTry(
-        id,
-        `save failed: ${error instanceof Error ? error.message : 'unknown error'}`,
-      );
+      const code = error instanceof RuleError ? ` ${error.code}` : '';
+      this.failedTry(id, `save failed: ${errorName(error)}${code}`);
     }
   }
 
@@ -259,6 +264,12 @@ export class ProductSorter {
     this.dueAt.set(id, this.deps.now() + wait * MINUTE);
     this.deps.log(`sorter: try ${count} of ${MAX_TRIES} failed for product ${id} (${kind})`);
   }
+}
+
+// A product is open for Claude only while it has no type and no person has chosen one. (A person's
+// choice always comes with a type, so the second test is a safety net against a busy loop.)
+function isUnsorted(product: ProductRecord): boolean {
+  return product.category === '' && product.category_source !== 'household_action';
 }
 
 function describe(product: ProductRecord): ProductForSorting {

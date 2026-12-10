@@ -116,6 +116,10 @@ describe('ProductSorter', () => {
   });
 
   it('sends the name, brand, size and the first 1500 characters of the ingredients', async () => {
+    // Letters that change every position, so a cut in the wrong place shows.
+    const longText = Array.from({ length: 2000 }, (_, i) =>
+      String.fromCharCode(97 + (i % 26)),
+    ).join('');
     const classifier = new FakeClassifier();
     const { service, sorter } = await setup(classifier);
     await service.execute(
@@ -123,7 +127,7 @@ describe('ProductSorter', () => {
         brand: 'Acme',
         netQuantity: 400,
         netUnit: 'g',
-        ingredientsText: 'x'.repeat(2000),
+        ingredientsText: longText,
       }),
     );
     await service.execute(addProduct(2, 'Plain'));
@@ -133,7 +137,7 @@ describe('ProductSorter', () => {
 
     const [first, second] = classifier.calls.map((call) => call.product);
     expect(first).toMatchObject({ name: 'Tomato soup', brand: 'Acme', size: '400 g' });
-    expect(first?.ingredients.length).toBeLessThanOrEqual(1500);
+    expect(first?.ingredients).toBe(longText.slice(0, 1500));
     expect(second).toEqual({ name: 'Plain', brand: '', size: '', ingredients: '' });
     sorter.stop();
   });
@@ -236,8 +240,10 @@ describe('ProductSorter', () => {
           release = resolve;
         }),
     );
-    const { service, sorter } = await setup(classifier);
+    const log = vi.fn();
+    const { service, sorter } = await setup(classifier, new MemoryStore(), log);
     await service.execute(addProduct(1, 'Tomato soup'));
+    const execute = vi.spyOn(service, 'execute');
 
     sorter.start();
     await vi.advanceTimersByTimeAsync(0);
@@ -252,7 +258,10 @@ describe('ProductSorter', () => {
     expect(product?.category).toBe('Dinner kits');
     expect(product?.category_source).toBe('household_action');
     expect(service.snapshot().revision).toBe(revision);
-    // Dropping the answer is not a failed try: nothing is retried or given up.
+    // The fresh look stops it: it never even tries to save (only the person's command ran).
+    expect(execute).toHaveBeenCalledTimes(1);
+    // Dropping the answer is not a failed try: nothing is logged, retried or given up.
+    expect(log).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(10 * MINUTE);
     await sorter.idle();
     expect(classifier.calls).toHaveLength(1);
@@ -262,7 +271,8 @@ describe('ProductSorter', () => {
 
   it("drops the answer when saving it is refused because a person's type is there", async () => {
     const classifier = new FakeClassifier();
-    const { service, sorter } = await setup(classifier);
+    const log = vi.fn();
+    const { service, sorter } = await setup(classifier, new MemoryStore(), log);
     await service.execute(addProduct(1, 'Tomato soup'));
     // The person's choice lands after the sorter's last look but before its save.
     const execute = service.execute.bind(service);
@@ -279,6 +289,9 @@ describe('ProductSorter', () => {
     await sorter.idle();
 
     expect(categoryOf(service, 1)).toBe('Dinner kits');
+    expect(service.snapshot().products[0]?.category_source).toBe('household_action');
+    // The refused save is dropped, not logged as a failed try.
+    expect(log).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(10 * MINUTE);
     await sorter.idle();
     expect(classifier.calls).toHaveLength(1);
@@ -410,6 +423,10 @@ describe('ProductSorter', () => {
     expect(categoryOf(service, 1)).toBe('');
     expect(categoryOf(service, 2)).toBe('Soups');
     expect(log).toHaveBeenCalled();
+    // The line names the kind of failure, never the error's own text.
+    const lines = (log.mock.calls as Array<[string]>).map(([line]) => line);
+    expect(lines.join('\n')).toContain('save failed: Error');
+    expect(lines.join('\n')).not.toContain('disk full');
     expect(sorter.status().state).toBe('working');
 
     await vi.advanceTimersByTimeAsync(MINUTE);
@@ -492,28 +509,141 @@ describe('ProductSorter', () => {
     sorter.stop();
   });
 
-  it('never lets a failure reach the service: a listener that runs while the pantry is unreadable', async () => {
+  it('logs and stops the pass, without throwing, when the pantry cannot be read', async () => {
     const classifier = new FakeClassifier();
-    const { service, sorter } = await setup(classifier);
     const log = vi.fn();
-    // Rebuild with a log we can read, and a service that cannot give a snapshot.
-    const broken = new ProductSorter({
-      service,
-      classifier,
-      now: () => Date.now(),
-      newOperationId: () => uuid(99),
-      log,
-    });
+    const { service, sorter } = await setup(classifier, new MemoryStore(), log);
     vi.spyOn(service, 'snapshot').mockImplementation(() => {
       throw new Error('not ready');
     });
 
-    broken.start();
-    await broken.idle();
+    sorter.start();
+    await sorter.idle();
 
     expect(classifier.calls).toHaveLength(0);
     expect(log).toHaveBeenCalled();
-    broken.stop();
     sorter.stop();
   });
+
+  it('never sends a product that has no type but was chosen by a person', async () => {
+    // The domain cannot make this state (a person's choice always has a type), so the service
+    // is a stand-in whose snapshot says every product is a person's choice with an empty type.
+    const classifier = new FakeClassifier();
+    const { service } = await setup(classifier);
+    await service.execute(addProduct(1, 'Tomato soup'));
+    const execute = vi.fn(service.execute.bind(service));
+    const sorter = new ProductSorter({
+      service: {
+        snapshot: () => ({
+          ...service.snapshot(),
+          products: service
+            .snapshot()
+            .products.map((product) => ({ ...product, category_source: 'household_action' })),
+        }),
+        execute,
+        onCommitted: (listener) => service.onCommitted(listener),
+      },
+      classifier,
+      now: () => Date.now(),
+      newOperationId: () => uuid(99),
+      log: () => undefined,
+    });
+
+    sorter.start();
+    await sorter.idle();
+    await vi.advanceTimersByTimeAsync(5 * MINUTE);
+    await sorter.idle();
+
+    expect(classifier.calls).toHaveLength(0);
+    expect(execute).not.toHaveBeenCalled();
+    sorter.stop();
+  });
+
+  it("does not save when the fresh look finds a person's choice with an empty type", async () => {
+    const classifier = new FakeClassifier();
+    const { service } = await setup(classifier);
+    await service.execute(addProduct(1, 'Tomato soup'));
+    const execute = vi.fn(service.execute.bind(service));
+    // Honest for the first two looks (pick, known types); then a person's choice is on the product.
+    let looks = 0;
+    const sorter = new ProductSorter({
+      service: {
+        snapshot: () => {
+          looks += 1;
+          const snapshot = service.snapshot();
+          if (looks <= 2) return snapshot;
+          return {
+            ...snapshot,
+            products: snapshot.products.map((product) => ({
+              ...product,
+              category_source: 'household_action',
+            })),
+          };
+        },
+        execute,
+        onCommitted: (listener) => service.onCommitted(listener),
+      },
+      classifier,
+      now: () => Date.now(),
+      newOperationId: () => uuid(99),
+      log: () => undefined,
+    });
+
+    sorter.start();
+    await sorter.idle();
+
+    expect(classifier.calls).toHaveLength(1);
+    expect(execute).not.toHaveBeenCalled();
+    sorter.stop();
+  });
+
+  it("forgets a product's given-up mark when a person chooses its type", async () => {
+    const classifier = new FakeClassifier(() => {
+      throw new ClassifierFailedError('no good');
+    });
+    const { service, sorter } = await setup(classifier);
+    await service.execute(addProduct(1, 'Tomato soup'));
+    sorter.start();
+    await sorter.idle();
+    await vi.advanceTimersByTimeAsync(81 * MINUTE);
+    await sorter.idle();
+    expect(sorter.status().gaveUp).toEqual([prd(1)]);
+
+    await service.execute(setCategoryCommand(2, prd(1), 'Dinner kits', 'household_action'));
+
+    expect(sorter.status().gaveUp).toEqual([]);
+    sorter.stop();
+  });
+
+  // The lost wake-up lives in the few microtask ticks between the last check for new work and
+  // the moment the pass is marked finished. Tick counts are an internal detail, so the add is
+  // sent at every offset from 0 to 24 ticks after the pass's last look at the pantry; one of
+  // them lands in that gap. All of them must end with the product sorted, before the 60 s tick.
+  it.each(Array.from({ length: 25 }, (_, ticks) => ticks))(
+    'an add that arrives %i ticks after the last look is not lost',
+    async (ticks) => {
+      const classifier = new FakeClassifier();
+      const { service, sorter } = await setup(classifier);
+      const look = service.snapshot.bind(service);
+      let armed = true;
+      vi.spyOn(service, 'snapshot').mockImplementation(() => {
+        const snapshot = look();
+        if (armed) {
+          armed = false;
+          let later: Promise<unknown> = Promise.resolve();
+          for (let i = 0; i < ticks; i += 1) later = later.then(() => undefined);
+          void later.then(() => service.execute(addProduct(1, 'Tomato soup')));
+        }
+        return snapshot;
+      });
+
+      sorter.start();
+      await sorter.idle();
+      await vi.advanceTimersByTimeAsync(1000);
+      await sorter.idle();
+
+      expect(categoryOf(service, 1)).toBe('Soups');
+      sorter.stop();
+    },
+  );
 });
