@@ -130,7 +130,8 @@ const unitSchema = (label: string) =>
     error: `${label} must be g, kg, oz, lb, ml, l, fl_oz or count`,
   });
 
-// Product ingredients text (from Open Food Facts) is long but bounded; Task 2 cuts to this length.
+// Product ingredients text (from Open Food Facts) is long but bounded. The schema refuses longer
+// text rather than cutting it, so callers must cut looked-up text to this length first.
 export const MAX_INGREDIENTS_LENGTH = 4000;
 
 export const NewProductSchema = z.strictObject({
