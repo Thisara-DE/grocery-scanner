@@ -103,7 +103,6 @@ export class PantryService {
 
   snapshot(): PantrySnapshot {
     const state = this.requireState();
-    const sorting = this.sortingStatus();
     return {
       products: structuredClone(state.products),
       stock: structuredClone(state.stock),
@@ -112,9 +111,23 @@ export class PantryService {
       scans: structuredClone(state.scans),
       revision: state.operations.length,
       today: this.dateFormat.format(this.clock()),
-      // A copy, so a caller cannot change the sorter's own list.
-      sorting: { state: sorting.state, gaveUp: [...sorting.gaveUp] },
+      sorting: this.currentSorting(),
     };
+  }
+
+  /**
+   * The sorter's status, copied so a caller cannot change the sorter's own list. If the sorter
+   * misbehaves the status is "off": a saved command must never be answered with an error
+   * because of the sorter.
+   */
+  private currentSorting(): SortingStatus {
+    try {
+      const sorting = this.sortingStatus();
+      return { state: sorting.state, gaveUp: [...sorting.gaveUp] };
+    } catch (error) {
+      console.error('The sorting status could not be read:', error);
+      return { state: SORTING_OFF.state, gaveUp: [] };
+    }
   }
 
   execute(command: Command): Promise<ExecuteResult> {

@@ -398,6 +398,23 @@ describe('PantryService.snapshot', () => {
     expect((await service.execute(addCommand(1))).snapshot.sorting.state).toBe('paused');
   });
 
+  it('a sorting provider that throws does not fail a saved command', async () => {
+    const service = await startedService();
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    service.setSortingStatus(() => {
+      throw new Error('sorter broke');
+    });
+
+    const result = await service.execute(addCommand(1));
+
+    expect(result.replayed).toBe(false);
+    expect(result.snapshot.revision).toBe(1);
+    expect(result.snapshot.sorting).toEqual({ state: 'off', gaveUp: [] });
+    expect(service.snapshot().sorting).toEqual({ state: 'off', gaveUp: [] });
+    expect(logged).toHaveBeenCalled();
+    logged.mockRestore();
+  });
+
   it('hands out a copy of the given-up list, so a caller cannot change the sorter', async () => {
     const service = await startedService();
     const gaveUp = ['Salt'];
