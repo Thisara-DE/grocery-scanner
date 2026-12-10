@@ -71,6 +71,29 @@ export function applyRecount(
 // a scan or a product edit has no meaning, so it is refused.
 const UNDOABLE_ACTIONS = new Set(['add', 'use', 'recount']);
 
+// The movements that mean somebody looked at the shelf and set `last_counted_at`.
+const COUNT_ACTIONS: ReadonlySet<string> = new Set(['add_initial_count', 'recount']);
+
+/**
+ * When the stock row was last counted, ignoring `undoneMovementId` and every count already undone:
+ * the time of the last such count in journal order, or '' when none is left.
+ */
+function latestStandingCount(
+  movements: readonly MovementRecord[],
+  stockId: string,
+  undoneMovementId: string,
+): string {
+  const reversed = new Set(movements.map((movement) => movement.reverses_movement_id));
+  reversed.add(undoneMovementId);
+  const standing = movements.filter(
+    (movement) =>
+      movement.stock_id === stockId &&
+      COUNT_ACTIONS.has(movement.action) &&
+      !reversed.has(movement.movement_id),
+  );
+  return standing.at(-1)?.occurred_at ?? '';
+}
+
 export function applyUndo(
   state: PantryState,
   command: Extract<Command, { action: 'undo' }>,
@@ -106,7 +129,13 @@ export function applyUndo(
     );
   }
 
-  return withMovement(state, changeStockCount(state.stock, stock.stock_id, delta), {
+  // An undone count no longer stands, so the row was last counted by the latest count that does
+  // ('' when none is left). Undoing anything else leaves the timestamp alone.
+  const lastCountedAt = COUNT_ACTIONS.has(targetMovement.action)
+    ? latestStandingCount(state.movements, stock.stock_id, targetMovementId)
+    : undefined;
+
+  return withMovement(state, changeStockCount(state.stock, stock.stock_id, delta, lastCountedAt), {
     movement_id: `mov_${command.operationId}`,
     operation_id: command.operationId,
     stock_id: stock.stock_id,

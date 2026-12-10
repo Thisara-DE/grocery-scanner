@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { messageFor } from './messages';
+import { isUncertainFailure, messageFor } from './messages';
 
 const FALLBACK = messageFor('some_code_nobody_has_heard_of');
 
@@ -13,6 +13,7 @@ const API_CODES = [
   'not_found',
   'operation_id_reused',
   'store_unavailable',
+  'journal_changed',
   'internal_error',
   'network_error',
   'unexpected_response',
@@ -50,6 +51,15 @@ describe('messageFor', () => {
     expect(messageFor('operation_id_reused')).toBe(
       'This may already have been saved. The pantry has been refreshed: check it before trying again.',
     );
+  });
+
+  it('tells the person a changed pantry file needs a restart, not another try', () => {
+    expect(messageFor('journal_changed')).toMatch(/restart/i);
+    expect(messageFor('journal_changed')).not.toMatch(/in a moment/i);
+  });
+
+  it('does not reload the pantry after a changed pantry file: nothing was saved', () => {
+    expect(isUncertainFailure('journal_changed')).toBe(false);
   });
 
   it('never says food is safe or unsafe', () => {

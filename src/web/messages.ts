@@ -16,6 +16,7 @@ type ApiCode =
   | 'not_found'
   | 'operation_id_reused'
   | 'store_unavailable'
+  | 'journal_changed'
   | 'internal_error'
   | 'network_error'
   | 'unexpected_response';
@@ -36,6 +37,8 @@ const MESSAGES: Record<ApiCode | RuleCode, string> = {
     'This may already have been saved. The pantry has been refreshed: check it before trying again.',
   store_unavailable:
     'The pantry could not be saved, so nothing was changed. Try again in a moment.',
+  journal_changed:
+    'The pantry file was changed outside the app, so nothing was saved. Restart the pantry app before making more changes.',
   internal_error: 'Something went wrong on our side. Try again in a moment.',
   network_error: 'We could not reach the pantry. Check your connection and try again.',
   unexpected_response: 'The pantry sent back something we could not understand. Try again.',
@@ -53,7 +56,8 @@ const FALLBACK_MESSAGE = 'Something went wrong. Try again.';
 
 // Failures where the server may or may not have saved the change (the answer was lost, garbled, or
 // the store failed part-way). The pantry on screen can be out of date after one of these, so the
-// pages load it again and the person checks it before trying again.
+// pages load it again and the person checks it before trying again. `journal_changed` is not one:
+// nothing was saved, and the server still holds the old pantry until it restarts.
 const UNCERTAIN_CODES: ReadonlySet<string> = new Set([
   'operation_id_reused',
   'network_error',

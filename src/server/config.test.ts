@@ -370,14 +370,34 @@ describe('loadConfig Railway volume', () => {
     },
   );
 
-  it('checks nothing without RAILWAY_ENVIRONMENT_ID', () => {
+  it('checks nothing off Railway, even with a Railway CLI token in the shell', () => {
     const config = loadConfig({
       ...production,
-      RAILWAY_VOLUME_MOUNT_PATH: '/data',
+      RAILWAY_TOKEN: 'cli-token',
+      RAILWAY_API_TOKEN: 'cli-token',
       PANTRY_DATA_FILE: '/elsewhere/pantry.json',
     });
 
     expect(config.dataFile).toBe('/elsewhere/pantry.json');
     expect(config.volumeMountPath).toBeNull();
   });
+
+  it('still checks when RAILWAY_ENVIRONMENT_ID is missing but the volume variable is set', () => {
+    const env = {
+      ...production,
+      RAILWAY_VOLUME_MOUNT_PATH: '/data',
+      PANTRY_DATA_FILE: '/elsewhere/pantry.json',
+    };
+
+    expect(() => loadConfig(env)).toThrow('is outside the volume at "/data"');
+  });
+
+  it.each(['RAILWAY_SERVICE_ID', 'RAILWAY_PROJECT_ID', 'RAILWAY_DEPLOYMENT_ID'])(
+    'still refuses a service with no volume when only %s says it is on Railway',
+    (name) => {
+      const env = { ...production, [name]: 'id', PANTRY_DATA_FILE: '/data/p.json' };
+
+      expect(() => loadConfig(env)).toThrow('No volume is attached to this Railway service');
+    },
+  );
 });
