@@ -72,6 +72,22 @@ export function updateProductCommand(
   return parse({ action: 'update_product', operationId: uuid(n), productId, changes });
 }
 
+export function setCategoryCommand(
+  n: number,
+  productId: string,
+  category: string,
+  source: 'derived_estimate' | 'household_action',
+): Command {
+  return parse({ action: 'set_category', operationId: uuid(n), productId, category, source });
+}
+
+export function clearCategoryCommand(
+  n: number,
+  target: { productId: string } | { allSortedByClaude: true },
+): Command {
+  return parse({ action: 'clear_category', operationId: uuid(n), target });
+}
+
 /** Applies the commands in order, each at `NOW`, starting from an empty pantry. */
 export function run(...commands: Command[]): PantryState {
   return commands.reduce((state, command) => applyCommand(state, command, NOW), emptyState());

@@ -130,12 +130,17 @@ const unitSchema = (label: string) =>
     error: `${label} must be g, kg, oz, lb, ml, l, fl_oz or count`,
   });
 
+// Product ingredients text (from Open Food Facts) is long but bounded; Task 2 cuts to this length.
+export const MAX_INGREDIENTS_LENGTH = 4000;
+
 export const NewProductSchema = z.strictObject({
   name: requiredText('Name', 120),
   brand: optionalText('Brand', 80),
   variant: optionalText('Variant', 80),
   category: optionalText('Category', 60),
   foodForm: optionalText('Food form', 40),
+  // Only a new product carries it: it comes from a lookup, not from a person editing details.
+  ingredientsText: optionalText('Ingredients', MAX_INGREDIENTS_LENGTH),
   netQuantity: positiveNumber('Net quantity').optional(),
   netUnit: unitSchema('Net unit').optional(),
   drainedQuantity: positiveNumber('Drained quantity').optional(),
@@ -228,14 +233,37 @@ export const UpdateProductCommandSchema = z.strictObject({
   action: z.literal('update_product'),
   operationId: operationIdSchema,
   productId: idSchema('Product id'),
-  // Any product detail can change except the barcode, and at least one must.
-  changes: NewProductSchema.omit({ barcode: true })
+  // Any product detail can change except the barcode and the ingredients, and at least one must.
+  changes: NewProductSchema.omit({ barcode: true, ingredientsText: true })
     .partial()
     .superRefine((changes, context) => {
       if (!Object.values(changes).some((value) => value !== undefined)) {
         context.addIssue({ code: 'custom', message: 'Change at least one product detail' });
       }
     }),
+});
+
+// A product's type ("category"). Claude sets it from the product text (derived_estimate); a person
+// sets it by choosing one (household_action), and a person's choice is never overwritten by Claude.
+export const SetCategoryCommandSchema = z.strictObject({
+  action: z.literal('set_category'),
+  operationId: operationIdSchema,
+  productId: idSchema('Product id'),
+  category: requiredText('Type', 60),
+  source: z.enum(['derived_estimate', 'household_action'], { error: 'Choose who set the type' }),
+});
+
+// Empties the type of one product (whoever set it), or of every product Claude sorted.
+export const ClearCategoryCommandSchema = z.strictObject({
+  action: z.literal('clear_category'),
+  operationId: operationIdSchema,
+  target: z.union(
+    [
+      z.strictObject({ productId: idSchema('Product id') }),
+      z.strictObject({ allSortedByClaude: z.literal(true) }),
+    ],
+    { error: 'Choose one product or every type Claude set' },
+  ),
 });
 
 export const CommandSchema = z.discriminatedUnion(
@@ -247,6 +275,8 @@ export const CommandSchema = z.discriminatedUnion(
     UndoCommandSchema,
     AttachScanCommandSchema,
     UpdateProductCommandSchema,
+    SetCategoryCommandSchema,
+    ClearCategoryCommandSchema,
   ],
   { error: 'Unknown action' },
 );

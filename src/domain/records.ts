@@ -10,6 +10,8 @@ export interface ProductRecord {
   brand: string;
   variant: string;
   category: string;
+  // Who chose `category`: '' (nobody), 'derived_estimate' (Claude) or 'household_action' (a person).
+  category_source: string;
   ingredient_key: string;
   food_form: string;
   net_quantity: number | null;
@@ -140,6 +142,7 @@ export const RECORD_COLUMNS = {
     'brand',
     'variant',
     'category',
+    'category_source',
     'ingredient_key',
     'food_form',
     'net_quantity',

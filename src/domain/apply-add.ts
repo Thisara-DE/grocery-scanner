@@ -84,6 +84,8 @@ function resolveProduct(
       brand: details.brand ?? '',
       variant: details.variant ?? '',
       category: details.category ?? '',
+      // A type typed into the add form was chosen by a person.
+      category_source: (details.category ?? '') === '' ? '' : 'household_action',
       ingredient_key: '',
       food_form: details.foodForm ?? '',
       net_quantity: details.netQuantity ?? null,
@@ -91,7 +93,7 @@ function resolveProduct(
       drained_quantity: details.drainedQuantity ?? null,
       drained_unit: details.drainedUnit ?? '',
       units_per_pack: details.unitsPerPack ?? null,
-      ingredients_text: '',
+      ingredients_text: details.ingredientsText ?? '',
       allergens: '',
       nutrition_json: '',
       storage_instructions: '',

@@ -43,6 +43,7 @@ const sampleProduct: ProductRecord = {
   brand: '',
   variant: '',
   category: '',
+  category_source: '',
   ingredient_key: '',
   food_form: '',
   net_quantity: 400,

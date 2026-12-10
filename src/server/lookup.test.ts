@@ -50,6 +50,7 @@ function householdProduct(overrides: Partial<ProductRecord>): ProductRecord {
     brand: '',
     variant: '',
     category: '',
+    category_source: '',
     ingredient_key: '',
     food_form: '',
     net_quantity: null,
