@@ -7,6 +7,7 @@ import type { BogoState } from '../../server/bogo-routes';
 import { draftIsValid } from '../bogo/bogoUpload';
 import { useBogoUpload, type BogoUploadControls } from '../bogo/useBogoUpload';
 import { messageFor } from '../messages';
+import { HOLDS_TAB } from '../tabSwipe';
 import { TextField } from './TextField';
 
 const items = (count: number) => `${count} BOGO ${count === 1 ? 'item' : 'items'}`;
@@ -69,8 +70,10 @@ export function BogoUploadView({ upload }: { upload: BogoUploadControls }) {
     );
   }
 
+  // Leaving the tab drops the upload (useBogoUpload), and pages already read cost Claude calls,
+  // so while the panel is open a sideways swipe does not change tab (F31).
   return (
-    <div className="bogo-upload bogo-upload-open">
+    <div className="bogo-upload bogo-upload-open" {...HOLDS_TAB}>
       <div className="bogo-panel">
         <Step upload={upload} cancel={cancel} heading={heading} />
       </div>

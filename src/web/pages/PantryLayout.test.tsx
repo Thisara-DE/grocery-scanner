@@ -1,7 +1,7 @@
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PantrySnapshot } from '../../server/service';
 import { addCommand, bestBefore } from '../../domain/test-helpers';
 import { messageFor } from '../messages';
@@ -9,6 +9,7 @@ import { jsonResponse, snapshotFrom } from '../test-snapshot';
 import { PantryProvider, usePantry } from '../usePantry';
 import { CurrentStockTab } from './CurrentStockTab';
 import { NotBuiltTab } from './NotBuiltTab';
+import { HOLDS_TAB } from '../tabSwipe';
 import { PantryLayout } from './PantryLayout';
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -240,7 +241,164 @@ describe('PantryLayout: loading and failing', () => {
   });
 });
 
+/** Where the tab bar's top edge sits in these tests (jsdom has no layout of its own). */
+const TAB_BAR_TOP = 200;
+
+/**
+ * A one-finger swipe on `element` from x `fromX` to x `toX`, at height `y` (below the tab bar
+ * unless given).
+ */
+function swipe(element: Element, fromX: number, toX: number, { y = 300, fingers = 1 } = {}) {
+  const start = { clientX: fromX, clientY: y };
+  fireEvent.touchStart(element, {
+    touches: Array.from({ length: fingers }, () => start),
+    changedTouches: [start],
+  });
+  fireEvent.touchEnd(element, { touches: [], changedTouches: [{ clientX: toX, clientY: y + 5 }] });
+}
+
+function tabBar(): HTMLElement {
+  return screen.getByRole('navigation', { name: 'Pantry sections' });
+}
+
+function currentTab(): string | null {
+  return tabBar().querySelector('[aria-current="page"]')?.textContent ?? null;
+}
+
+describe('PantryLayout: swiping between tabs', () => {
+  beforeEach(() => {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      const top = this.matches('nav.tabs') ? TAB_BAR_TOP : 0;
+      return new DOMRect(0, top, 0, 0);
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('goes to the next tab on a swipe left on empty space below a short tab', async () => {
+    serve(chickpeasAndLentils());
+    renderAt('/recipes');
+    await screen.findByText('Recipes are not built yet.');
+
+    swipe(document.body, 600, 400, { y: 700 });
+
+    expect(await screen.findByText('The weekly ad page.')).toBeInTheDocument();
+  });
+
+  it('goes to the next tab on a swipe left over the tab page', async () => {
+    serve(chickpeasAndLentils());
+    renderAt('/');
+    const lentils = await screen.findByRole('link', { name: 'Lentils' });
+
+    swipe(lentils, 600, 400);
+
+    expect(await screen.findByText('Recipes are not built yet.')).toBeInTheDocument();
+    expect(currentTab()).toBe('Recipes');
+  });
+
+  it('goes to the previous tab on a swipe right over the tab bar', async () => {
+    serve(chickpeasAndLentils());
+    renderAt('/bogo');
+    await screen.findByText('The weekly ad page.');
+
+    swipe(tabBar(), 400, 600);
+
+    expect(await screen.findByText('Recipes are not built yet.')).toBeInTheDocument();
+  });
+
+  it('stops at the ends', async () => {
+    serve(chickpeasAndLentils());
+    renderAt('/bogo');
+    await screen.findByText('The weekly ad page.');
+
+    swipe(screen.getByText('The weekly ad page.'), 600, 400);
+    expect(currentTab()).toBe('Publix BOGO');
+  });
+
+  it('stops at the first tab too', async () => {
+    serve(chickpeasAndLentils());
+    renderAt('/');
+    const lentils = await screen.findByRole('link', { name: 'Lentils' });
+
+    swipe(lentils, 400, 600);
+    expect(currentTab()).toBe('Current stock');
+  });
+
+  it('ignores a swipe that starts above the tab bar (header, search box, Refresh)', async () => {
+    serve(chickpeasAndLentils());
+    renderAt('/');
+    await screen.findByRole('link', { name: 'Lentils' });
+
+    swipe(screen.getByRole('button', { name: 'Refresh' }), 600, 400, { y: TAB_BAR_TOP - 1 });
+    swipe(screen.getByRole('heading', { name: 'Pantry' }), 600, 400, { y: 20 });
+    expect(currentTab()).toBe('Current stock');
+
+    swipe(tabBar(), 600, 400, { y: TAB_BAR_TOP });
+    expect(await screen.findByText('Recipes are not built yet.')).toBeInTheDocument();
+  });
+
+  it('ignores a swipe in a text box', async () => {
+    serve(chickpeasAndLentils());
+    renderAt('/');
+    await screen.findByRole('link', { name: 'Lentils' });
+
+    // Even if the box were below the bar, a drag there moves the text cursor.
+    swipe(screen.getByRole('searchbox', { name: 'Search pantry' }), 600, 400);
+    expect(currentTab()).toBe('Current stock');
+  });
+
+  it('does nothing while something on the page holds the tab (an ad upload under way)', async () => {
+    serve(chickpeasAndLentils());
+    renderAt('/bogo', <div {...HOLDS_TAB}>Reading page 4 of 12</div>);
+    await screen.findByText('The weekly ad page.');
+
+    swipe(screen.getByText('Reading page 4 of 12'), 400, 600);
+    swipe(tabBar(), 400, 600);
+    swipe(document.body, 400, 600, { y: 700 });
+
+    expect(currentTab()).toBe('Publix BOGO');
+    expect(screen.getByText('The weekly ad page.')).toBeInTheDocument();
+  });
+
+  it('ignores a two-finger swipe (a pinch)', async () => {
+    serve(chickpeasAndLentils());
+    renderAt('/');
+    const lentils = await screen.findByRole('link', { name: 'Lentils' });
+
+    swipe(lentils, 600, 400, { fingers: 2 });
+    expect(currentTab()).toBe('Current stock');
+  });
+
+  it('keeps the search text when a swipe changes tab', async () => {
+    const user = userEvent.setup();
+    serve(chickpeasAndLentils());
+    renderAt('/');
+    await screen.findByRole('link', { name: 'Lentils' });
+    await user.type(screen.getByRole('searchbox', { name: 'Search pantry' }), 'len');
+
+    swipe(tabBar(), 600, 400);
+
+    expect(await screen.findByText('Recipes are not built yet.')).toBeInTheDocument();
+    expect(screen.getByRole('searchbox', { name: 'Search pantry' })).toHaveValue('len');
+  });
+});
+
 describe('PantryLayout: freshness line', () => {
+  it('puts the Refresh button before the Updated time', async () => {
+    serve(chickpeasAndLentils());
+    renderAt();
+
+    const updated = await screen.findByText(/^Updated /);
+    const refresh = screen.getByRole('button', { name: 'Refresh' });
+    expect(
+      refresh.compareDocumentPosition(updated) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
   it('shows when the pantry was loaded, in 24-hour local time', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date(2026, 11, 8, 14, 5));

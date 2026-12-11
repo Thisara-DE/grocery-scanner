@@ -7,6 +7,7 @@ import { bogoAd, bogoState } from '../bogo/test-bogo';
 import type { UploadState } from '../bogo/bogoUpload';
 import type { BogoUploadControls } from '../bogo/useBogoUpload';
 import { messageFor } from '../messages';
+import { tabIsHeld } from '../tabSwipe';
 import { BogoUpload, BogoUploadView } from './BogoUpload';
 
 vi.mock('../api', async (importOriginal) => ({
@@ -150,6 +151,33 @@ describe('BogoUploadView: the steps', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(messageFor('unsupported_file'));
     await userEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(upload.cancel).toHaveBeenCalled();
+  });
+});
+
+describe('BogoUploadView: holding the tab against a swipe (F31)', () => {
+  // Leaving the tab drops the upload (useBogoUpload), and the pages already read cost Claude
+  // calls, so a sideways swipe must not change tab while the panel is open.
+  const open: UploadState[] = [
+    { step: 'confirm_replace', notBought: 2 },
+    { step: 'preparing' },
+    { step: 'reading', total: 12, done: 3, itemCount: 31, failed: [] },
+    { step: 'stopped', reason: 'reading_gone' },
+    summaryState(),
+    { step: 'saving' },
+    { step: 'refused', code: 'unsupported_file' },
+  ];
+
+  it.each(open.map((state) => [state.step, state] as const))(
+    'holds the tab while the panel is open at %s',
+    (_step, state) => {
+      view(state);
+      expect(tabIsHeld(document)).toBe(true);
+    },
+  );
+
+  it('lets go when idle', () => {
+    view({ step: 'idle' });
+    expect(tabIsHeld(document)).toBe(false);
   });
 });
 
