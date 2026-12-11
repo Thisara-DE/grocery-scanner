@@ -43,6 +43,10 @@ describe('formatAdDay', () => {
     expect(formatAdDay('2027-01-31')).toBe('Jan 31');
   });
 
+  it('writes September as Sep, not the en-GB Sept', () => {
+    expect(formatAdDay('2026-09-09')).toBe('Sep 9');
+  });
+
   it('shows text that is not a date as it is', () => {
     expect(formatAdDay('soon')).toBe('soon');
   });

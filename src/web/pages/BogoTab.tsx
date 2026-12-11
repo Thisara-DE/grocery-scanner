@@ -95,40 +95,42 @@ export function BogoTab() {
           </div>
           {state.uploads === 'off' && <p>Uploading an ad is not available here.</p>}
 
-          {ad === null
-            ? state.uploads === 'on' && (
-                <p>
-                  No weekly ad yet. Upload this week&apos;s Publix ad as a PDF or as photos, and its
-                  buy-one-get-one-free deals will be listed here.
-                </p>
-              )
-            : view !== null &&
-              shown !== null && (
-                <>
-                  {view.cycle === 'ended' && (
-                    <p className="notice">This ad ended on {formatAdDay(ad.validTo)}.</p>
-                  )}
-                  {view.cycle === 'upcoming' && (
-                    <p className="notice">This ad starts on {formatAdDay(ad.validFrom)}.</p>
-                  )}
-                  {stockGivenUp && (
-                    <p className="notice">
-                      Stock could not be checked against this ad. Everything else works as usual.
-                    </p>
-                  )}
-                  <BogoToBuyList rows={view.toBuy} pending={pending} onTick={tick} />
-                  {shown.groups.length > 0 ? (
-                    <BogoGroups
-                      groups={shown.groups}
-                      pending={pending}
-                      onToggleToBuy={toggleToBuy}
-                      onRemove={remove}
-                    />
-                  ) : (
-                    trimmedQuery !== '' && <p>Nothing matches “{trimmedQuery}”.</p>
-                  )}
-                </>
+          {ad === null ? (
+            state.uploads === 'on' && (
+              <p>
+                No weekly ad yet. Upload this week&apos;s Publix ad as a PDF or as photos, and its
+                buy-one-get-one-free deals will be listed here.
+              </p>
+            )
+          ) : view === null || shown === null ? (
+            // The ad is here but the pantry is not (yet): stock cannot be drawn without it.
+            <p role="status">Loading the pantry…</p>
+          ) : (
+            <>
+              {view.cycle === 'ended' && (
+                <p className="notice">This ad ended on {formatAdDay(ad.validTo)}.</p>
               )}
+              {view.cycle === 'upcoming' && (
+                <p className="notice">This ad starts on {formatAdDay(ad.validFrom)}.</p>
+              )}
+              {stockGivenUp && (
+                <p className="notice">
+                  Stock could not be checked against this ad. Everything else works as usual.
+                </p>
+              )}
+              <BogoToBuyList rows={view.toBuy} pending={pending} onTick={tick} />
+              {shown.groups.length > 0 ? (
+                <BogoGroups
+                  groups={shown.groups}
+                  pending={pending}
+                  onToggleToBuy={toggleToBuy}
+                  onRemove={remove}
+                />
+              ) : (
+                trimmedQuery !== '' && <p>Nothing matches “{trimmedQuery}”.</p>
+              )}
+            </>
+          )}
         </>
       )}
     </div>

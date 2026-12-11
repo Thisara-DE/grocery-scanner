@@ -25,6 +25,8 @@ export function BogoToBuyList({ rows, pending, onTick }: Props) {
               <label className="bogo-check">
                 <input
                   type="checkbox"
+                  // Read as one phrase: without this the name and the details run together.
+                  aria-label={item.details === '' ? item.name : `${item.name}, ${item.details}`}
                   checked={item.bought}
                   disabled={pending.has(item.id)}
                   onChange={(event) => onTick(row, event.target.checked)}

@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes } from 'react-router';
+import { MemoryRouter, Outlet, Route, Routes } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { markItem, removeItem, type BogoAd } from '../../domain/bogo';
 import { addCommand, prd } from '../../domain/test-helpers';
@@ -304,7 +304,7 @@ describe('BogoTab: the To buy list', () => {
     renderTab();
     await screen.findByRole('heading', { name: 'To buy (2)' });
     const list = toBuyList();
-    const box = list.getByRole('checkbox', { name: /Publix Hummus/ });
+    const box = list.getByRole('checkbox', { name: 'Publix Hummus, 10-oz cont.' });
     expect(box).not.toBeChecked();
     expect(list.getByText('Publix Hummus').closest('s')).toBeNull();
 
@@ -329,6 +329,32 @@ describe('BogoTab: the To buy list', () => {
     const group = screen.getByText('Deli (2)');
 
     expect(heading.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});
+
+describe('BogoTab: before the pantry has loaded', () => {
+  it('says Loading the pantry… in place of the groups while the ad is here and the pantry is not', async () => {
+    fetchMock.mockImplementation((input) =>
+      String(input) === '/api/bogo'
+        ? Promise.resolve(jsonResponse(bogoState(threeItems())))
+        : new Promise<Response>(() => {}),
+    );
+    // The tab alone, without PantryLayout (which draws nothing until the pantry is there).
+    render(
+      <PantryProvider>
+        <MemoryRouter initialEntries={['/bogo']}>
+          <Routes>
+            <Route element={<Outlet context={{ query: '' }} />}>
+              <Route path="bogo" element={<BogoTab />} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </PantryProvider>,
+    );
+
+    expect(await screen.findByText('Dec 9 – Dec 15 · Coweta Crossroads')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Loading the pantry…');
+    expect(screen.queryByText('Deli (2)')).not.toBeInTheDocument();
   });
 });
 
