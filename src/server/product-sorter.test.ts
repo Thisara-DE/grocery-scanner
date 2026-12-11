@@ -462,6 +462,84 @@ describe('ProductSorter', () => {
     });
   });
 
+  describe('one product that keeps failing cannot hold up the others', () => {
+    it('with the real classifier, a timeout counts a try, the product is given up after five, and the next product is sorted', async () => {
+      const timeout = new Anthropic.APIConnectionTimeoutError({ message: `timed out ${FAKE_KEY}` });
+      const parse = vi.fn((body: { messages: Array<{ content: string }> }) =>
+        body.messages[0]?.content.includes('Slow soup')
+          ? Promise.reject(timeout)
+          : Promise.resolve({ stop_reason: 'end_turn', parsed_output: { type: 'Soups' } }),
+      );
+      const client = { messages: { parse } } as unknown as Pick<Anthropic, 'messages'>;
+      const classifier = createClaudeClassifier({ client, model: 'claude-opus-5-5' });
+      const log = vi.fn();
+      const { service, sorter } = await setup(classifier, new MemoryStore(), log);
+      await service.execute(addProduct(1, 'Slow soup'));
+      await service.execute(addProduct(2, 'Lentil soup'));
+
+      sorter.start();
+      await sorter.idle();
+
+      // The timeout is held against the slow product, so the sorter carries on to the next one.
+      expect(sorter.status().state).toBe('working');
+      expect(categoryOf(service, 2)).toBe('Soups');
+      for (const wait of [1, 5, 15, 60]) {
+        await vi.advanceTimersByTimeAsync(wait * MINUTE);
+        await sorter.idle();
+      }
+      expect(sorter.status()).toEqual({ state: 'working', gaveUp: [prd(1)] });
+      // Five tries for the slow product, one for the other.
+      expect(parse).toHaveBeenCalledTimes(6);
+      const text = (log.mock.calls as Array<[string]>).map(([line]) => line).join('\n');
+      expect(text).not.toContain(FAKE_KEY);
+      sorter.stop();
+    });
+
+    it('after a pause, the next probe goes to a different product, so the others are still sorted', async () => {
+      // Product 1 always makes the classifier report itself unavailable; product 2 sorts fine.
+      const classifier = new FakeClassifier((_, product) => {
+        if (product.name === 'Stuck soup') {
+          throw new ClassifierUnavailableError('unavailable', '529 OverloadedError');
+        }
+        return 'Soups';
+      });
+      const { service, sorter } = await setup(classifier);
+      await service.execute(addProduct(1, 'Stuck soup'));
+      await service.execute(addProduct(2, 'Lentil soup'));
+
+      sorter.start();
+      await sorter.idle();
+      expect(sorter.status().state).toBe('paused');
+      expect(classifier.calls).toHaveLength(1);
+
+      await vi.advanceTimersByTimeAsync(15 * MINUTE);
+      await sorter.idle();
+
+      expect(classifier.calls[1]?.product.name).toBe('Lentil soup');
+      expect(categoryOf(service, 2)).toBe('Soups');
+      sorter.stop();
+    });
+
+    it('a lone product that caused a pause is still tried again soon after the pause', async () => {
+      const classifier = new FakeClassifier((n) => {
+        if (n === 1) throw new ClassifierUnavailableError('unavailable', '529 OverloadedError');
+        return 'Soups';
+      });
+      const { service, sorter } = await setup(classifier);
+      await service.execute(addProduct(1, 'Tomato soup'));
+
+      sorter.start();
+      await sorter.idle();
+      await vi.advanceTimersByTimeAsync(17 * MINUTE);
+      await sorter.idle();
+
+      expect(classifier.calls).toHaveLength(2);
+      expect(categoryOf(service, 1)).toBe('Soups');
+      expect(sorter.status().state).toBe('working');
+      sorter.stop();
+    });
+  });
+
   it('ClassifierUnavailableError pauses the sorter without using up a try, and it tries once more after 15 minutes', async () => {
     const classifier = new FakeClassifier((n) => {
       if (n <= 6) throw new ClassifierUnavailableError('no key', 'CredentialsError');

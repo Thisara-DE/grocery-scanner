@@ -29,7 +29,8 @@ export interface ProductClassifier {
 
 /**
  * The classifier could not sort this one product (an unusable answer, a refusal, no answer in the
- * expected shape, a request the API says is wrong). It counts as a try for that product.
+ * expected shape, a request the API says is wrong, a call that timed out). It counts as a try for
+ * that product.
  */
 export class ClassifierFailedError extends Error {
   constructor(message: string, options?: ErrorOptions) {
@@ -87,6 +88,9 @@ export class ProductSorter {
   private readonly tries = new Map<string, number>();
   private readonly dueAt = new Map<string, number>();
   private readonly gaveUp = new Set<string>();
+  // Products that were being tried when the sorter paused, and when they may be tried again. This
+  // is not a try: it only lets the probe after a pause reach a different product first.
+  private readonly heldBack = new Map<string, number>();
   private paused = false;
   private pausedAt = 0;
 
@@ -139,6 +143,7 @@ export class ProductSorter {
         this.tries.clear();
         this.dueAt.clear();
         this.gaveUp.clear();
+        this.heldBack.clear();
       }
     }
     if (command.action === 'set_category') {
@@ -154,6 +159,7 @@ export class ProductSorter {
     this.tries.delete(productId);
     this.dueAt.delete(productId);
     this.gaveUp.delete(productId);
+    this.heldBack.delete(productId);
   }
 
   /** Makes sure a pass runs soon. At most one pass runs at a time, so calls never overlap. */
@@ -206,7 +212,8 @@ export class ProductSorter {
           (product) =>
             isUnsorted(product) &&
             !this.gaveUp.has(product.product_id) &&
-            (this.dueAt.get(product.product_id) ?? 0) <= now,
+            (this.dueAt.get(product.product_id) ?? 0) <= now &&
+            (this.heldBack.get(product.product_id) ?? 0) <= now,
         ) ?? null
     );
   }
@@ -223,9 +230,12 @@ export class ProductSorter {
       answer = await this.deps.classifier.classify(describe(product), known);
     } catch (error) {
       if (error instanceof ClassifierUnavailableError) {
-        // Not this product's fault, so it keeps all its tries.
+        // Not this product's fault, so it keeps all its tries. It does move behind the others for
+        // a moment, so the probe at the end of the pause tries a different product when there is
+        // one: if the cause was something about this product after all, the rest are still sorted.
         this.paused = true;
         this.pausedAt = this.deps.now();
+        this.heldBack.set(id, this.pausedAt + PAUSE_MS + TICK_MS);
         // Only the typed reason is logged, never the error's message.
         this.deps.log(
           `sorter: paused, the classifier is unavailable: ${error.reason} (product ${id})`,
@@ -238,8 +248,9 @@ export class ProductSorter {
       }
       return;
     }
-    // The classifier answered, so it is available again.
+    // The classifier answered, so it is available again, and nothing is held back by a pause.
     this.paused = false;
+    this.heldBack.clear();
 
     // Stopped while waiting: leave the pantry alone.
     if (!this.started) return;

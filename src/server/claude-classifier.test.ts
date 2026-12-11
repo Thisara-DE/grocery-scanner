@@ -145,7 +145,6 @@ describe('createClaudeClassifier', () => {
       [401, 'AuthenticationError'],
       [403, 'PermissionDeniedError'],
       [404, 'NotFoundError'],
-      [408, 'RequestTimeoutError'],
       [429, 'RateLimitError'],
       [500, 'InternalServerError'],
       [529, 'OverloadedError'],
@@ -178,16 +177,32 @@ describe('createClaudeClassifier', () => {
       expect((thrown as Error).message).not.toContain(FAKE_KEY);
       expect((thrown as ClassifierUnavailableError).reason).toBe('APIConnectionError');
     });
+  });
 
-    it('a timeout', async () => {
+  // A call that does not come back in time is held against that product, as the design says: one
+  // slow product must use up its tries and be given up, not pause the sorter on itself for ever.
+  describe('a timeout throws ClassifierFailedError, which counts a try', () => {
+    it('the client giving up after 30 seconds', async () => {
       const { classify } = classifierWith(() => {
         throw new Anthropic.APIConnectionTimeoutError({ message: leaky });
       });
       const thrown = await classify.classify(PRODUCT, KNOWN).catch((caught: unknown) => caught);
-      expect(thrown).toBeInstanceOf(ClassifierUnavailableError);
+      expect(thrown).toBeInstanceOf(ClassifierFailedError);
       expect((thrown as Error).message).toContain('APIConnectionTimeoutError');
       expect((thrown as Error).message).not.toContain(FAKE_KEY);
-      expect((thrown as ClassifierUnavailableError).reason).toBe('APIConnectionTimeoutError');
+      expect((thrown as Error).cause).toBeUndefined();
+    });
+
+    it('a 408 from the API', async () => {
+      const error = Anthropic.APIError.generate(408, { type: 'error' }, leaky, new Headers());
+      const { classify } = classifierWith(() => {
+        throw error;
+      });
+      const thrown = await classify.classify(PRODUCT, KNOWN).catch((caught: unknown) => caught);
+      expect(thrown).toBeInstanceOf(ClassifierFailedError);
+      expect((thrown as Error).message).toContain('408 RequestTimeoutError');
+      expect((thrown as Error).message).not.toContain(FAKE_KEY);
+      expect((thrown as Error).cause).toBeUndefined();
     });
   });
 

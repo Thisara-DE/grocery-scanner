@@ -32,6 +32,13 @@ const AnswerSchema = z.object({ type: z.string() });
 // here: it means the model name is wrong, which is the same for every product.
 const PRODUCT_SPECIFIC_STATUSES: ReadonlySet<number> = new Set([400, 413, 422]);
 
+// A call that did not come back in time: the client gave up after CALL_TIMEOUT_MS, or the API
+// answered 408. The design counts a timeout as a failed try for the product, so a product that is
+// always slow uses up its tries and is given up, instead of pausing the sorter on itself for ever.
+function isTimeout(error: InstanceType<typeof Anthropic.APIError>): boolean {
+  return error instanceof Anthropic.APIConnectionTimeoutError || error.status === 408;
+}
+
 /** The status and class name, or the class name alone when there is no status (no network, a timeout). */
 function safeReason(error: InstanceType<typeof Anthropic.APIError>): string {
   const name = error.constructor.name;
@@ -76,6 +83,9 @@ export function createClaudeClassifier(deps: {
             // The API said this request is wrong (bad body, too large). Another product's text may
             // be fine, so it counts as a try for this product and does not pause the sorter.
             throw new ClassifierFailedError(`Claude rejected this product (${reason})`);
+          }
+          if (isTimeout(error)) {
+            throw new ClassifierFailedError(`Claude did not answer in time (${reason})`);
           }
           // Everything else (key, access, model name, limits, outage, no network) is the same for
           // every product, so the sorter pauses. A wrong model name is a 404 and is one of these.
