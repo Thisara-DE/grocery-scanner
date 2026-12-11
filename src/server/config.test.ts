@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ConfigError, loadConfig, sortingStartLine } from './config';
+import { bogoStartLine, ConfigError, loadConfig, sortingStartLine } from './config';
 
 const valid = { HOUSEHOLD_ALLOWLIST: 'one@example.com' };
 
@@ -22,6 +22,11 @@ describe('loadConfig defaults', () => {
       productSortModel: 'claude-opus-5-5',
       productSortingSwitch: 'on',
       productSorting: false,
+      bogoReadingSwitch: 'on',
+      bogoReader: 'claude',
+      bogoReading: false,
+      bogoModel: 'claude-opus-5-5',
+      bogoFile: 'data/pantry.bogo.json',
       devLoginOnNetwork: false,
       signIn: 'none',
       publicUrl: null,
@@ -65,6 +70,11 @@ describe('loadConfig defaults', () => {
       // Demo mode is on in this example, so sorting is off even with a key.
       productSortingSwitch: 'on',
       productSorting: false,
+      bogoReadingSwitch: 'on',
+      bogoReader: 'claude',
+      bogoReading: false,
+      bogoModel: 'claude-opus-5-5',
+      bogoFile: 'somewhere/else.bogo.json',
       devLoginOnNetwork: true,
       signIn: 'development',
       publicUrl: null,
@@ -494,5 +504,124 @@ describe('sortingStartLine', () => {
   it('never contains the key', () => {
     expect(lineFor({ ANTHROPIC_API_KEY: KEY })).not.toContain(KEY);
     expect(lineFor({ ANTHROPIC_API_KEY: KEY, PRODUCT_SORTING: 'off' })).not.toContain(KEY);
+  });
+});
+
+describe('loadConfig BOGO reading', () => {
+  const withKey = { ...valid, ANTHROPIC_API_KEY: 'sk-ant-SECRET-key' };
+  const canned = { ...valid, DEV_USER_EMAIL: 'me@example.com', BOGO_READER: 'canned' };
+
+  it('no key means reading is off', () => {
+    expect(loadConfig(valid).bogoReading).toBe(false);
+    // A blank key counts as not set.
+    expect(loadConfig({ ...valid, ANTHROPIC_API_KEY: ' ' }).bogoReading).toBe(false);
+  });
+
+  it('a key means reading is on with claude-opus-5-5', () => {
+    const config = loadConfig(withKey);
+
+    expect(config.bogoReading).toBe(true);
+    expect(config.bogoReader).toBe('claude');
+    expect(config.bogoModel).toBe('claude-opus-5-5');
+  });
+
+  it('BOGO_MODEL overrides the model', () => {
+    expect(loadConfig({ ...withKey, BOGO_MODEL: 'claude-other' }).bogoModel).toBe('claude-other');
+    expect(loadConfig({ ...withKey, BOGO_MODEL: ' ' }).bogoModel).toBe('claude-opus-5-5');
+  });
+
+  it('BOGO_READING=off wins over a key', () => {
+    const config = loadConfig({ ...withKey, BOGO_READING: 'off' });
+
+    expect(config.bogoReading).toBe(false);
+    expect(config.bogoReadingSwitch).toBe('off');
+    expect(loadConfig({ ...withKey, BOGO_READING: 'on' }).bogoReading).toBe(true);
+  });
+
+  it('demo mode turns reading off', () => {
+    expect(loadConfig({ ...withKey, PANTRY_DEMO: 'true' }).bogoReading).toBe(false);
+    expect(loadConfig({ ...canned, PANTRY_DEMO: 'true' }).bogoReading).toBe(false);
+  });
+
+  it('BOGO_READING=maybe and BOGO_READER=other are ConfigErrors that do not echo the key', () => {
+    const badSwitch = () => loadConfig({ ...withKey, BOGO_READING: 'maybe' });
+    const badReader = () => loadConfig({ ...withKey, BOGO_READER: 'other' });
+
+    expect(badSwitch).toThrow(ConfigError);
+    expect(badSwitch).toThrow('BOGO_READING must be "on" or "off", but it is "maybe"');
+    expect(badSwitch).not.toThrow(/SECRET/);
+    expect(badReader).toThrow(ConfigError);
+    expect(badReader).toThrow('BOGO_READER must be "claude" or "canned", but it is "other"');
+    expect(badReader).not.toThrow(/SECRET/);
+  });
+
+  it('BOGO_READER=canned without DEV_USER_EMAIL, or with NODE_ENV=production, is a ConfigError', () => {
+    const noDevLogin = () => loadConfig({ ...withKey, BOGO_READER: 'canned' });
+    const inProduction = () => loadConfig({ ...production, BOGO_READER: 'canned' });
+    const inMixedCase = () => loadConfig({ ...canned, NODE_ENV: 'Production' });
+
+    expect(noDevLogin).toThrow(ConfigError);
+    expect(noDevLogin).toThrow('BOGO_READER=canned is only for the development login');
+    expect(noDevLogin).not.toThrow(/SECRET/);
+    expect(inProduction).toThrow(ConfigError);
+    expect(inProduction).toThrow('BOGO_READER=canned is only for the development login');
+    // Production refuses DEV_USER_EMAIL itself, so this one stops there: still a ConfigError.
+    expect(inMixedCase).toThrow(ConfigError);
+  });
+
+  it('canned turns reading on with no key', () => {
+    const config = loadConfig(canned);
+
+    expect(config.bogoReader).toBe('canned');
+    expect(config.anthropicApiKey).toBeNull();
+    expect(config.bogoReading).toBe(true);
+    expect(loadConfig({ ...canned, BOGO_READING: 'off' }).bogoReading).toBe(false);
+  });
+
+  it('the BOGO file sits beside the pantry file', () => {
+    expect(loadConfig(valid).bogoFile).toBe('data/pantry.bogo.json');
+    expect(loadConfig({ ...valid, PANTRY_DATA_FILE: '/data/home.json' }).bogoFile).toBe(
+      '/data/home.bogo.json',
+    );
+  });
+});
+
+describe('bogoStartLine', () => {
+  const KEY = 'sk-ant-test-0000-not-a-real-key';
+  const lineFor = (env: Record<string, string>) => bogoStartLine(loadConfig({ ...valid, ...env }));
+
+  it('says reading is on and names the model', () => {
+    expect(lineFor({ ANTHROPIC_API_KEY: KEY })).toBe(
+      'Reading BOGO ads is on, using claude-opus-5-5.',
+    );
+    expect(lineFor({ ANTHROPIC_API_KEY: KEY, BOGO_MODEL: 'claude-haiku-5-5' })).toBe(
+      'Reading BOGO ads is on, using claude-haiku-5-5.',
+    );
+  });
+
+  it('says the canned reader is in use', () => {
+    expect(lineFor({ DEV_USER_EMAIL: 'me@example.com', BOGO_READER: 'canned' })).toBe(
+      'Reading BOGO ads is on, with the canned test reader.',
+    );
+  });
+
+  it('names the demo first when it is the reason', () => {
+    expect(lineFor({ PANTRY_DEMO: 'true', BOGO_READING: 'off' })).toBe(
+      'Reading BOGO ads is off: this is the demo.',
+    );
+    expect(lineFor({ PANTRY_DEMO: 'true' })).toBe('Reading BOGO ads is off: this is the demo.');
+  });
+
+  it('names BOGO_READING when it is off and this is not the demo', () => {
+    expect(lineFor({ BOGO_READING: 'off' })).toBe('Reading BOGO ads is off: BOGO_READING is off.');
+  });
+
+  it('names the missing key last', () => {
+    expect(lineFor({})).toBe('Reading BOGO ads is off: ANTHROPIC_API_KEY is not set.');
+  });
+
+  it('never contains the key', () => {
+    expect(lineFor({ ANTHROPIC_API_KEY: KEY })).not.toContain(KEY);
+    expect(lineFor({ ANTHROPIC_API_KEY: KEY, BOGO_READING: 'off' })).not.toContain(KEY);
   });
 });

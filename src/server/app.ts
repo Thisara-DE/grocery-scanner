@@ -7,6 +7,8 @@
 //   GET  /api/pantry      the pantry snapshot
 //   POST /api/operations  one command (add, use, recount, undo, ...)
 //   POST /api/lookup      what the pantry knows about a scanned code
+//   /api/bogo/...         the Publix BOGO tab: the saved ad, reading an upload, To buy marks
+//                         (see bogo-routes.ts)
 // With Google sign-in on, auth-routes.ts adds /auth/google, /auth/google/callback and /auth/signout.
 //
 // With a `webRoot` it also serves the built web app from the same address, so the browser needs
@@ -29,7 +31,11 @@ import { z } from 'zod';
 import { RuleError } from '../domain/apply';
 import { MAX_SCAN_LENGTH } from '../domain/barcode';
 import { CommandSchema } from '../domain/commands';
+import { ApiError } from './api-error';
 import { registerAuthRoutes } from './auth-routes';
+import type { BogoReadings } from './bogo-readings';
+import { registerBogoRoutes } from './bogo-routes';
+import type { BogoService } from './bogo-service';
 import { JournalChangedError } from './file-store';
 import { hostnameOf, normalizeEmail, normalizeHost, type Authenticator } from './auth';
 import type { IdentityProvider } from './identity';
@@ -59,6 +65,8 @@ type SignInDependencies =
 export type AppDependencies = {
   service: PantryService;
   lookup: ProductLookup;
+  /** The weekly BOGO ad. `readings` is null when uploading an ad is off. */
+  bogo: { service: BogoService; readings: BogoReadings | null };
   /** Emails allowed to use the pantry. Compared lower-case and trimmed. */
   allowlist: string[];
   /** Folder with the built web app (`dist/web`). Left out, the server is API-only. */
@@ -85,22 +93,11 @@ declare module 'fastify' {
   }
 }
 
+// Every JSON body. The BOGO page upload (bogo-routes.ts) has a larger limit of its own.
 const BODY_LIMIT_BYTES = 64 * 1024;
 
 /** Methods that only read, so they are not checked for a foreign Origin. */
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
-
-/** An error with a known status and code, thrown anywhere in a request and sent by the handler. */
-class ApiError extends Error {
-  constructor(
-    readonly statusCode: number,
-    readonly code: string,
-    message: string,
-  ) {
-    super(message);
-    this.name = 'ApiError';
-  }
-}
 
 // The scan is kept exactly as received (no trimming), but it must hold something other than
 // spaces. The limit is the same one the commands use.
@@ -218,9 +215,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     const fastifyCode = (error as { code?: unknown }).code;
     const statusCode = (error as { statusCode?: unknown }).statusCode;
     if (fastifyCode === 'FST_ERR_CTP_BODY_TOO_LARGE') {
-      return reply
-        .code(413)
-        .send(errorBody('request_too_large', 'The request is larger than 64 KB'));
+      return reply.code(413).send(errorBody('request_too_large', 'The request is too large'));
     }
     if (typeof statusCode === 'number' && statusCode >= 400 && statusCode < 500) {
       const message =
@@ -285,6 +280,8 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
   api.post('/api/lookup', { schema: { body: LookupBodySchema } }, (request) =>
     deps.lookup.lookup(request.body.raw, deps.service.snapshot().products),
   );
+
+  registerBogoRoutes(app, deps.bogo);
 
   if (deps.google !== undefined) {
     registerAuthRoutes(app, {

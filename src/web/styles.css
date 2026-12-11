@@ -1019,3 +1019,217 @@ fieldset > .choice:has(input:checked) {
     padding: 1.25rem;
   }
 }
+
+/* --- The Publix BOGO tab ---
+   Phone first: a group is a card and each item a card-like row, stacked. From 640px a row lays
+   its name, stock and buttons side by side. The markup is lists and buttons at every width, so
+   screen readers get the same page on a phone and a desktop. */
+
+.bogo-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+/* The link to Publix's own ad and the line on saving it as a PDF. */
+.bogo-source {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.bogo-source p {
+  margin: 0;
+  flex: 1 1 16rem;
+}
+
+.bogo-cycle {
+  margin: 0;
+  font-weight: 600;
+}
+
+/* Secondary lines: details, which products are in stock. */
+.bogo-quiet {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.bogo-to-buy,
+.bogo-group {
+  margin-bottom: 1rem;
+  border: 1px solid var(--field-border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.bogo-to-buy {
+  padding: 0.75rem 1rem;
+}
+
+.bogo-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The fold-out heading keeps the touch height, like every other control. */
+.bogo-group > summary {
+  display: flex;
+  align-items: center;
+  min-height: var(--touch-target);
+  padding: 0 1rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.bogo-row {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.75rem 1rem;
+  border-top: 1px solid var(--border);
+}
+
+.bogo-name {
+  margin: 0;
+  font-weight: 600;
+  /* A name from an ad can be one long word; it wraps instead of widening the page. */
+  overflow-wrap: anywhere;
+}
+
+.bogo-savings {
+  margin: 0;
+  color: var(--accent);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.bogo-have {
+  margin: 0;
+  font-weight: 600;
+}
+
+.bogo-stock {
+  margin: 0;
+}
+
+.bogo-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.bogo-actions button {
+  flex: 1 1 auto;
+}
+
+/* A marked item: the filled button and a tick, so it never relies on colour alone. */
+.bogo-actions button[aria-pressed='true'] {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.bogo-actions button[aria-pressed='true']::before {
+  content: '\2713';
+  content: '\2713' / '';
+}
+
+@media (hover: hover) {
+  .bogo-actions button[aria-pressed='true']:hover:not(:disabled) {
+    background: var(--accent-hover);
+  }
+}
+
+/* A To buy line: the whole line is the hit area for its checkbox. */
+.bogo-check {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: var(--touch-target);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.bogo-check > span {
+  display: flex;
+  flex-direction: column;
+}
+
+.bogo-check s {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+@media (min-width: 640px) {
+  .bogo-row {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1.5fr) auto;
+    align-items: center;
+    gap: 1rem;
+  }
+
+  .bogo-actions button {
+    flex: none;
+  }
+}
+
+/* The upload: just the button, or, while an upload is under way, a panel that takes the whole row
+   under the cycle line. */
+.bogo-upload-open {
+  flex: 1 1 100%;
+}
+
+.bogo-panel {
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--field-border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.bogo-panel > p,
+.bogo-panel h2 {
+  margin: 0 0 0.75rem;
+}
+
+.bogo-panel h2 {
+  font-size: 1.1rem;
+}
+
+.bogo-panel progress {
+  display: block;
+  width: 100%;
+  height: 0.5rem;
+  margin-bottom: 0.75rem;
+  accent-color: var(--accent);
+}
+
+.bogo-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+/* A page that could not be read: its sentence, then its two buttons, one block per page. */
+.bogo-failed {
+  margin-bottom: 0.75rem;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.bogo-failed p {
+  margin: 0 0 0.5rem;
+  font-weight: 600;
+}
+
+.bogo-dates {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+}

@@ -2,13 +2,19 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { consumeCommand, stk } from '../domain/test-helpers';
 import {
   ApiError,
+  changeBogoItem,
+  finishBogoReading,
+  getBogo,
   getHealth,
   getPantry,
   getSession,
   lookupBarcode,
   postOperation,
+  removeBogoItem,
+  sendBogoPage,
   setAccessLostHandler,
   signOut,
+  startBogoReading,
 } from './api';
 import { jsonResponse, snapshotFrom } from './test-snapshot';
 
@@ -225,5 +231,112 @@ describe('signOut', () => {
     await expect(signOut()).resolves.toBe(false);
 
     expect(handler).not.toHaveBeenCalled();
+  });
+});
+
+describe('the BOGO calls', () => {
+  const state = { uploads: 'on', ad: null };
+  const summary = {
+    readingId: 'rd_1',
+    pagesRead: [],
+    itemCount: 0,
+    validFrom: null,
+    validTo: null,
+    storeName: null,
+  };
+
+  it('getBogo reads /api/bogo with the same-origin cookie', async () => {
+    fetchMock.mockResolvedValue(jsonResponse(state));
+
+    await expect(getBogo()).resolves.toEqual(state);
+
+    const [url, init] = fetchMock.mock.calls[0] ?? [];
+    expect(url).toBe('/api/bogo');
+    expect(init?.credentials).toBe('same-origin');
+    expect(init?.method ?? 'GET').toBe('GET');
+  });
+
+  it('startBogoReading posts with no body and no Content-Type (the server refuses an empty JSON body)', async () => {
+    fetchMock.mockResolvedValue(jsonResponse(summary));
+
+    await expect(startBogoReading()).resolves.toEqual(summary);
+
+    const [url, init] = fetchMock.mock.calls[0] ?? [];
+    expect(url).toBe('/api/bogo/readings');
+    expect(init?.method).toBe('POST');
+    expect(init?.body).toBeUndefined();
+    expect(new Headers(init?.headers).has('Content-Type')).toBe(false);
+  });
+
+  it('sendBogoPage puts the picture itself as the body, typed as a JPEG', async () => {
+    fetchMock.mockResolvedValue(jsonResponse(summary));
+    const jpeg = new Blob([new Uint8Array([0xff, 0xd8, 0xff])], { type: 'image/jpeg' });
+
+    await sendBogoPage('rd 1', 7, jpeg);
+
+    const [url, init] = fetchMock.mock.calls[0] ?? [];
+    expect(url).toBe('/api/bogo/readings/rd%201/pages/7');
+    expect(init?.method).toBe('PUT');
+    expect(init?.body).toBe(jpeg);
+    expect(new Headers(init?.headers).get('Content-Type')).toBe('image/jpeg');
+  });
+
+  it('sendBogoPage hands an abort signal to fetch, and an abort reads as network_error', async () => {
+    fetchMock.mockImplementation(
+      (_url, init) =>
+        new Promise((_resolve, reject) =>
+          init?.signal?.addEventListener('abort', () =>
+            reject(new DOMException('aborted', 'AbortError')),
+          ),
+        ),
+    );
+    const controller = new AbortController();
+
+    const failure = rejection(sendBogoPage('rd_1', 1, new Blob(['x']), controller.signal));
+    controller.abort();
+
+    expect((await failure).code).toBe('network_error');
+  });
+
+  it('finishBogoReading posts the details as JSON', async () => {
+    fetchMock.mockResolvedValue(jsonResponse(state));
+    const details = { validFrom: '2026-12-09', validTo: '2026-12-15', storeName: 'Coweta' };
+
+    await finishBogoReading('rd_1', details);
+
+    const [url, init] = fetchMock.mock.calls[0] ?? [];
+    expect(url).toBe('/api/bogo/readings/rd_1/finish');
+    expect(init?.method).toBe('POST');
+    expect(JSON.parse(String(init?.body))).toEqual(details);
+  });
+
+  it('changeBogoItem posts the ad id and the change', async () => {
+    fetchMock.mockResolvedValue(jsonResponse(state));
+
+    await changeBogoItem('itm_1', { adId: 'ad_1', toBuy: true });
+
+    const [url, init] = fetchMock.mock.calls[0] ?? [];
+    expect(url).toBe('/api/bogo/items/itm_1');
+    expect(JSON.parse(String(init?.body))).toEqual({ adId: 'ad_1', toBuy: true });
+  });
+
+  it("removeBogoItem posts the ad id to the item's remove address", async () => {
+    fetchMock.mockResolvedValue(jsonResponse(state));
+
+    await removeBogoItem('itm_1', 'ad_1');
+
+    const [url, init] = fetchMock.mock.calls[0] ?? [];
+    expect(url).toBe('/api/bogo/items/itm_1/remove');
+    expect(JSON.parse(String(init?.body))).toEqual({ adId: 'ad_1' });
+  });
+
+  it('rejects with the code the server sent, for example ad_replaced', async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse({ error: { code: 'ad_replaced', message: 'The weekly ad was replaced' } }, 409),
+    );
+
+    expect((await rejection(changeBogoItem('itm_1', { adId: 'ad_1', toBuy: true }))).code).toBe(
+      'ad_replaced',
+    );
   });
 });

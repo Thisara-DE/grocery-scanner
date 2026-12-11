@@ -4,6 +4,7 @@
 import path from 'node:path';
 import { z } from 'zod';
 import { isLoopbackHost } from './auth';
+import { bogoFilePath } from './bogo-store';
 
 export interface Config {
   port: number;
@@ -29,6 +30,16 @@ export interface Config {
   productSortingSwitch: 'on' | 'off';
   /** True only when PRODUCT_SORTING is not "off", a key is set and demo mode is off. */
   productSorting: boolean;
+  /** What BOGO_READING says, before the key, the reader and demo mode are taken into account. */
+  bogoReadingSwitch: 'on' | 'off';
+  /** 'canned' is a fixed test reader that never calls Claude (development login only). */
+  bogoReader: 'claude' | 'canned';
+  /** True only when BOGO_READING is not "off", demo mode is off, and there is a key or the canned reader. */
+  bogoReading: boolean;
+  /** The Claude model that reads weekly ad pages and matches items to the pantry. */
+  bogoModel: string;
+  /** The saved ad, in its own file beside the pantry file. */
+  bogoFile: string;
   /**
    * True when the development login is open to the network on purpose: DEV_USER_EMAIL is set,
    * HOST is not this computer, and ALLOW_DEV_LOGIN_ON_NETWORK=true. main.ts warns loudly.
@@ -131,6 +142,34 @@ function parseProductSorting(text: string | undefined): 'on' | 'off' {
   throw new ConfigError(`PRODUCT_SORTING must be "on" or "off", but it is "${text}"`);
 }
 
+/** Like PRODUCT_SORTING. The message names only this variable and its value, never the API key. */
+function parseBogoReading(text: string | undefined): 'on' | 'off' {
+  if (text === undefined || text === 'on') return 'on';
+  if (text === 'off') return 'off';
+  throw new ConfigError(`BOGO_READING must be "on" or "off", but it is "${text}"`);
+}
+
+/**
+ * The canned reader returns fixed items and never calls Claude, so it exists for the end-to-end
+ * tests. It is refused anywhere but the development login, so a public server cannot run it.
+ */
+function parseBogoReader(
+  text: string | undefined,
+  devLogin: boolean,
+  production: boolean,
+): 'claude' | 'canned' {
+  if (text === undefined || text === 'claude') return 'claude';
+  if (text !== 'canned') {
+    throw new ConfigError(`BOGO_READER must be "claude" or "canned", but it is "${text}"`);
+  }
+  if (!devLogin || production) {
+    throw new ConfigError(
+      'BOGO_READER=canned is only for the development login (DEV_USER_EMAIL set, not in production)',
+    );
+  }
+  return 'canned';
+}
+
 /** The address the app is reached at, reduced to its origin so later code can compare it exactly. */
 function parsePublicUrl(text: string): string {
   const notAnOrigin = new ConfigError(
@@ -225,6 +264,27 @@ export function sortingStartLine(
   return `Product sorting is off: ${reason}.`;
 }
 
+/**
+ * The one start-up line about reading BOGO ads. When it is off, the reason is the first of: demo
+ * data, BOGO_READING=off, no key. It names the model and never the key.
+ */
+export function bogoStartLine(
+  config: Pick<Config, 'bogoReading' | 'bogoReader' | 'bogoModel' | 'bogoReadingSwitch' | 'demo'>,
+): string {
+  if (config.bogoReading) {
+    return config.bogoReader === 'canned'
+      ? 'Reading BOGO ads is on, with the canned test reader.'
+      : `Reading BOGO ads is on, using ${config.bogoModel}.`;
+  }
+  // Reading is off, so one of the conditions failed; name the first in this order.
+  const reason = config.demo
+    ? 'this is the demo'
+    : config.bogoReadingSwitch === 'off'
+      ? 'BOGO_READING is off'
+      : 'ANTHROPIC_API_KEY is not set';
+  return `Reading BOGO ads is off: ${reason}.`;
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv): Config {
   const nodeEnv = valueOf(env, 'NODE_ENV') ?? 'development';
   // Compared without regard to case, so "Production" cannot slip past.
@@ -305,6 +365,16 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
   // Sorting needs a key, and demo data is never sent to Claude.
   const productSortingSwitch = parseProductSorting(valueOf(env, 'PRODUCT_SORTING'));
   const productSorting = productSortingSwitch === 'on' && anthropicApiKey !== null && !demo;
+  // Reading an ad needs a key (or the canned test reader, which needs none); demo data never
+  // leaves the machine.
+  const bogoReadingSwitch = parseBogoReading(valueOf(env, 'BOGO_READING'));
+  const bogoReader = parseBogoReader(
+    valueOf(env, 'BOGO_READER'),
+    devUserEmail !== undefined,
+    production,
+  );
+  const bogoReading =
+    bogoReadingSwitch === 'on' && !demo && (anthropicApiKey !== null || bogoReader === 'canned');
 
   return {
     port: port === undefined ? 3000 : parsePort(port),
@@ -324,6 +394,11 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     productSortModel: valueOf(env, 'PRODUCT_SORT_MODEL') ?? 'claude-opus-5-5',
     productSortingSwitch,
     productSorting,
+    bogoReadingSwitch,
+    bogoReader,
+    bogoReading,
+    bogoModel: valueOf(env, 'BOGO_MODEL') ?? 'claude-opus-5-5',
+    bogoFile: bogoFilePath(dataFile),
     devLoginOnNetwork,
     signIn: useGoogle ? 'google' : devUserEmail !== undefined ? 'development' : 'none',
     publicUrl: parsedPublicUrl,

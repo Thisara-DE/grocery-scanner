@@ -44,7 +44,7 @@ function renderAt(path = '/', extra?: React.ReactNode) {
           <Route element={<PantryLayout />}>
             <Route index element={<CurrentStockTab />} />
             <Route path="recipes" element={<NotBuiltTab message="Recipes are not built yet." />} />
-            <Route path="bogo" element={<NotBuiltTab message="Publix BOGO is not built yet." />} />
+            <Route path="bogo" element={<p>The weekly ad page.</p>} />
           </Route>
         </Routes>
         {extra}
@@ -103,11 +103,11 @@ describe('PantryLayout: tabs', () => {
     expect(screen.queryByRole('button', { name: /Chickpeas/ })).not.toBeInTheDocument();
   });
 
-  it('says Publix BOGO is not built yet at /bogo', async () => {
+  it('marks Publix BOGO as the current tab at /bogo, and draws that tab', async () => {
     serve(chickpeasAndLentils());
     renderAt('/bogo');
 
-    expect(await screen.findByText('Publix BOGO is not built yet.')).toBeInTheDocument();
+    expect(await screen.findByText('The weekly ad page.')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Publix BOGO' })).toHaveAttribute(
       'aria-current',
       'page',

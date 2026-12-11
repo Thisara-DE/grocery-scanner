@@ -9,6 +9,8 @@ import type { ProductRecord } from '../domain/records';
 import { addCommand, consumeCommand, NOW, stk, undoCommand, uuid } from '../domain/test-helpers';
 import { buildApp } from './app';
 import { devAuthenticator, type Authenticator } from './auth';
+import { BogoService } from './bogo-service';
+import { MemoryBogoStore } from './bogo-store';
 import { JournalChangedError } from './file-store';
 import { notAttemptedLookup, type LookupResult, type ProductLookup } from './lookup';
 import { PantryService, type PantrySnapshot } from './service';
@@ -28,6 +30,13 @@ afterEach(async () => {
   await Promise.all(apps.splice(0).map((app) => app.close()));
 });
 
+/** The BOGO tab is not what these tests are about: an empty ad, with uploads off. */
+async function bogoService(): Promise<BogoService> {
+  const service = new BogoService(new MemoryBogoStore(), () => new Date(NOW));
+  await service.init();
+  return service;
+}
+
 interface Options {
   store?: MemoryStore;
   lookup?: ProductLookup;
@@ -46,6 +55,7 @@ async function startApp(options: Options = {}) {
   const app = await buildApp({
     service,
     lookup: options.lookup ?? notAttemptedLookup(),
+    bogo: { service: await bogoService(), readings: null },
     authenticator: options.authenticator ?? devAuthenticator(ALLOWED),
     allowlist: options.allowlist ?? [ALLOWED],
     logger: options.logger,

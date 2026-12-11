@@ -8,3 +8,5 @@ test-results/
 playwright-report/
 .env.docker
 /README.local.md
+/*.pdf
+/samples/

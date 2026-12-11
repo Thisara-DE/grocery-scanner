@@ -1,3 +1,6 @@
+import { createHash } from 'node:crypto';
+import os from 'node:os';
+import path from 'node:path';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
@@ -7,7 +10,18 @@ import { VitePWA } from 'vite-plugin-pwa';
 // "localhost": on some machines localhost means the IPv6 address, where the server is not listening.
 const apiPort = process.env.PORT?.trim() || '3000';
 
+// The development server bundles the app's packages into a cache and renames the new bundle into
+// place. The project lives in a Dropbox folder, and Dropbox holds a freshly written folder open
+// while it syncs it, so that rename failed with EBUSY and the page stayed blank. The cache is kept
+// in the system temp folder instead, one per checkout (named after a hash of its path).
+const projectRoot = import.meta.dirname;
+const cacheDir = path.join(
+  os.tmpdir(),
+  `grocery-scanner-vite-${createHash('sha256').update(projectRoot).digest('hex').slice(0, 8)}`,
+);
+
 export default defineConfig({
+  cacheDir,
   plugins: [
     react(),
     // Makes the app installable and keeps its own files available offline.
@@ -41,6 +55,11 @@ export default defineConfig({
         // the server, which redirects to Google, instead of answering with the cached page.
         // There is no runtime caching either, so an API response is never stored.
         navigateFallbackDenylist: [/^\/api\//, /^\/auth\//],
+        // The PDF reader (pdf.js and its worker, over 1.5 MB together) is only wanted when someone
+        // uploads a weekly ad, on a phone or computer with a connection. Leaving it out keeps it
+        // from being downloaded with every install and update of the app. Its names are the
+        // chunk's (src/web/bogo/pdfReader.ts) and the worker file's, whatever hash follows.
+        globIgnores: ['**/pdfReader-*.js', '**/pdf.worker.min-*.mjs'],
       },
     }),
   ],

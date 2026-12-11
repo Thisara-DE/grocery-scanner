@@ -44,6 +44,33 @@ Three settings control it:
 prints the answers, so you can judge them. It calls the real Claude API (and so costs money),
 which is why no automated test does. It needs `ant auth login` or your own key in `.env`.
 
+## Publix BOGO tab
+
+The Publix BOGO tab lists this week's buy-one-get-one-free deals from the Publix weekly ad. Upload
+the ad as a PDF, or as photos of its pages in order; Claude reads each page, and you check the
+store and the sale dates before saving. The tab then shows the deals by section (Deli, Bakery,
+...), what the pantry already holds of each ("Have 2", or similar products), and a To buy list
+where you mark deals and tick them off in the shop. Uploading a new ad replaces the old one and its
+To buy list, and asks first while something on it is not bought yet. Saving, scanning and counting
+never wait for the tab. An ad that fails to read, or that you cancel, leaves the saved ad as it was.
+
+Three settings control it:
+
+- `BOGO_READING`: `on` or `off`, default `on`. `off` turns uploading off. It is also off without
+  `ANTHROPIC_API_KEY`, and in demo mode; the saved ad still shows.
+- `BOGO_MODEL`: the Claude model that reads the pages. Defaults to `claude-opus-5-5`.
+- `BOGO_READER`: `claude` or `canned`, default `claude`. `canned` answers with made-up items and
+  never calls Claude. It is for the automated tests only, and the server refuses it unless the
+  development login (`DEV_USER_EMAIL`) is set.
+
+A page costs about 5,100 input tokens and up to 2,000 output tokens, so a 21-page ad costs about
+$1 on `claude-opus-5-5`.
+
+`npm run bogo-check -- <folder> [model]` is a manual check that reads every `.jpg` in a folder as
+one ad page each and prints the items it found, with the seconds and tokens a page took, so you can
+compare them with the page by eye. Like `sort-check`, it calls the real Claude API and costs money,
+which is why no automated test does.
+
 ## Try it on your computer
 
 You need Node.js 22.12 or newer.

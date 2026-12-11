@@ -46,6 +46,27 @@ export function formatDate(normalizedDate: string, precision: DatePrecision): st
   return normalizedDate;
 }
 
+/**
+ * '2026-12-09' -> 'Dec 9': the month, then the day, for a sale's days. Read from the text parts
+ * (no time zone can shift it). The shape is ours, "Mon D": en-GB would write "9 Dec", and since
+ * 2024 spells September "Sept". A fixed en-US formatter gives the short month, so it is the same
+ * on every device.
+ */
+const AD_DAY_FORMAT = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'UTC',
+  month: 'short',
+  day: 'numeric',
+});
+
+export function formatAdDay(isoDate: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate);
+  if (match === null) return isoDate;
+  const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+  const parts = AD_DAY_FORMAT.formatToParts(date);
+  const part = (type: 'month' | 'day') => parts.find((entry) => entry.type === type)?.value ?? '';
+  return `${part('month')} ${part('day')}`;
+}
+
 /** "Best before Jun 2027": the kind, then the date written for its precision. */
 export function describeDate(
   kind: DateKind,

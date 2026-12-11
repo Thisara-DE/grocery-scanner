@@ -4,8 +4,9 @@
 
 import type { RuleCode } from '../domain/apply';
 
-// The `code` values the API itself sends (src/server/app.ts), plus the two this browser code
-// raises when there is no usable answer (src/web/api.ts).
+// The `code` values the API itself sends (src/server/app.ts and src/server/bogo-routes.ts), plus
+// the ones this browser code raises when there is no usable answer (src/web/api.ts) or a chosen
+// file cannot be used (the weekly ad upload).
 type ApiCode =
   | 'invalid_request'
   | 'request_too_large'
@@ -19,7 +20,19 @@ type ApiCode =
   | 'journal_changed'
   | 'internal_error'
   | 'network_error'
-  | 'unexpected_response';
+  | 'unexpected_response'
+  | 'bogo_off'
+  | 'reading_gone'
+  | 'too_many_pages'
+  | 'page_tries_used'
+  | 'page_failed'
+  | 'claude_unavailable'
+  | 'no_items'
+  | 'invalid_dates'
+  | 'ad_replaced'
+  | 'unknown_item'
+  | 'unsupported_file'
+  | 'unreadable_file';
 
 // `Record<..., string>` makes the compiler list any code that has no sentence yet, so a new
 // RuleCode in the domain cannot be forgotten here.
@@ -42,6 +55,21 @@ const MESSAGES: Record<ApiCode | RuleCode, string> = {
   internal_error: 'Something went wrong on our side. Try again in a moment.',
   network_error: 'We could not reach the pantry. Check your connection and try again.',
   unexpected_response: 'The pantry sent back something we could not understand. Try again.',
+
+  bogo_off: 'Uploading an ad is not available here.',
+  reading_gone: 'The reading was lost. Start again.',
+  too_many_pages: 'An ad can have at most 40 pages. Choose fewer pages and try again.',
+  page_tries_used: 'That page could not be read after several tries.',
+  page_failed: 'That page could not be read.',
+  claude_unavailable:
+    'Claude cannot be reached right now, so reading stopped. Nothing was changed.',
+  no_items: 'No buy-one-get-one-free deals were found, so nothing was saved.',
+  invalid_dates: 'The sale dates are not right. Use real days, with the end on or after the start.',
+  ad_replaced:
+    'The weekly ad was replaced by a newer one, so that change was not made. The new ad is shown.',
+  unknown_item: 'That item is no longer on the ad.',
+  unsupported_file: 'That file is not a PDF or a picture. Choose a PDF or photos of the ad.',
+  unreadable_file: 'That file could not be opened. Choose another one.',
 
   unknown_product: 'That product is not in the pantry.',
   unknown_stock: 'That stock entry is no longer in the pantry. Reload the page and try again.',

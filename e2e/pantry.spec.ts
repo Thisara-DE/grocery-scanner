@@ -193,7 +193,9 @@ test('the stock survives a reload', async ({ page }) => {
   await expect(entries.getByRole('listitem')).toHaveCount(2);
 });
 
-test('the three tabs are there and Recipes says it is not built yet', async ({ page }) => {
+test('the three tabs are there, Recipes says it is not built yet, and Publix BOGO offers an upload', async ({
+  page,
+}) => {
   await page.goto('/');
 
   const tabs = page.getByRole('navigation', { name: 'Pantry sections' });
@@ -210,7 +212,9 @@ test('the three tabs are there and Recipes says it is not built yet', async ({ p
 
   await tabs.getByRole('link', { name: 'Publix BOGO' }).click();
   await expect(page).toHaveURL(/\/bogo$/);
-  await expect(page.getByText('Publix BOGO is not built yet.')).toBeVisible();
+  // The e2e server runs with BOGO_READER=canned, so uploads are on. What the tab holds belongs to
+  // bogo.spec.ts, which saves an ad on the same server; this test only looks for the button.
+  await expect(page.getByRole('button', { name: 'Upload weekly ad' })).toBeVisible();
 });
 
 test('choosing a place narrows the table and survives a visit to a stock page and Back to the pantry', async ({
@@ -260,33 +264,51 @@ test('saving a type on the stock page shows it in the table', async ({ page }) =
 });
 
 test('sending the same add twice through the API raises the total once', async ({ request }) => {
-  const totalInStock = async (): Promise<number> => {
+  // Only the rows of this test's own product are summed. The pantry is shared with every other
+  // test of the project (the BOGO spec adds groceries too), so a pantry-wide total would move
+  // whenever another test happens to add something between the two reads.
+  const totalOfOatMilk = async (): Promise<number> => {
     const response = await request.get('/api/pantry');
     expect(response.ok()).toBe(true);
-    const pantry = (await response.json()) as { stock: { package_count: number | null }[] };
-    return pantry.stock.reduce((sum, row) => sum + (row.package_count ?? 0), 0);
+    const pantry = (await response.json()) as {
+      products: { product_id: string; name: string }[];
+      stock: { product_id: string; package_count: number | null }[];
+    };
+    const oatMilk = new Set(
+      pantry.products.filter((product) => product.name === 'Oat milk').map((p) => p.product_id),
+    );
+    return pantry.stock
+      .filter((row) => oatMilk.has(row.product_id))
+      .reduce((sum, row) => sum + (row.package_count ?? 0), 0);
   };
-  const body = {
+  const add = (operationId: string, name: string, quantity: number) => ({
     action: 'add',
     // The id is what makes the second send a repeat of the first, not a new purchase.
-    operationId: randomUUID(),
+    operationId,
     mode: 'initial_count',
-    product: { newProduct: { name: 'Oat milk' } },
-    quantity: 4,
+    product: { newProduct: { name } },
+    quantity,
     location: 'Kitchen Pantry',
     dates: [],
     scans: [],
-  };
-  const before = await totalInStock();
+  });
+  const body = add(randomUUID(), 'Oat milk', 4);
+  const before = await totalOfOatMilk();
 
   const first = await request.post('/api/operations', { data: body });
+  // Somebody else's groceries land between the two sends, as another spec's would. They are not
+  // oat milk, so they must not enter this test's numbers.
+  const other = await request.post('/api/operations', {
+    data: add(randomUUID(), 'Other groceries added meanwhile', 3),
+  });
   const second = await request.post('/api/operations', { data: body });
 
   expect(first.ok()).toBe(true);
+  expect(other.ok()).toBe(true);
   expect(second.ok()).toBe(true);
   expect(((await first.json()) as { replayed: boolean }).replayed).toBe(false);
   expect(((await second.json()) as { replayed: boolean }).replayed).toBe(true);
-  expect(await totalInStock()).toBe(before + 4);
+  expect(await totalOfOatMilk()).toBe(before + 4);
 });
 
 test('a scan typed right after choosing a place reaches the barcode field, not the dropdown', async ({

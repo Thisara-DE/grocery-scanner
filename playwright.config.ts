@@ -28,6 +28,14 @@ export default defineConfig({
   // A test that fails once must show up as a failure: a retry would add its groceries a second
   // time and hide what went wrong.
   retries: 0,
+  // One worker: a project's spec files (pantry, bogo) share that project's server and pantry, and
+  // Playwright runs different files in parallel, one worker each. The two files would then write
+  // to one pantry at the same moment. Each test also keeps to its own products, so this is a second
+  // guard, not the only one. One worker also avoids a stall seen with more: with the default (4
+  // here), first page loads of a fresh server stalled for 20 to 35 seconds in 2 of 3 local runs
+  // (Windows, project in a Dropbox folder); with 2 workers 5 of 5 runs passed. Revisit if the run
+  // gets too slow.
+  workers: 1,
   reporter: [['list']],
   globalTeardown: './e2e/global-teardown.ts',
 
@@ -56,6 +64,8 @@ export default defineConfig({
       // Tests must never call Claude: sorting is off and a key from somebody's .env is blanked.
       PRODUCT_SORTING: 'off',
       ANTHROPIC_API_KEY: '',
+      // The BOGO tab is tested with a fixed reader that never calls Claude (development login only).
+      BOGO_READER: 'canned',
       // `npm start` also reads the household's .env, but a setting that is already in the
       // environment wins over the file. These are set (blank means "not set") so nothing in
       // somebody's .env, such as a different HOST or demo mode, can change what the tests run on.

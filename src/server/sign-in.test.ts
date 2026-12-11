@@ -6,6 +6,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { addCommand, NOW } from '../domain/test-helpers';
 import { buildApp, type AppDependencies } from './app';
 import { signedOutAuthenticator } from './auth';
+import { BogoService } from './bogo-service';
+import { MemoryBogoStore } from './bogo-store';
 import { SignInError, type IdentityProvider, type VerifiedIdentity } from './identity';
 import { notAttemptedLookup } from './lookup';
 import { PantryService } from './service';
@@ -49,9 +51,12 @@ async function startGoogleApp(
   const provider = options.provider ?? fakeProvider();
   const service = new PantryService(new MemoryStore(), () => new Date(NOW), 'UTC');
   await service.init();
+  const bogo = new BogoService(new MemoryBogoStore(), () => new Date(NOW));
+  await bogo.init();
   const app = await buildApp({
     service,
     lookup: notAttemptedLookup(),
+    bogo: { service: bogo, readings: null },
     allowlist: options.allowlist ?? [HOUSEHOLD],
     google: {
       provider,
@@ -558,6 +563,7 @@ describe('AppDependencies', () => {
     const base = {
       service: null as unknown as PantryService,
       lookup: notAttemptedLookup(),
+      bogo: { service: null as unknown as BogoService, readings: null },
       allowlist: [HOUSEHOLD],
     };
     const google = { provider: fakeProvider(), sessionKey: KEY, publicUrl: PUBLIC_URL };
