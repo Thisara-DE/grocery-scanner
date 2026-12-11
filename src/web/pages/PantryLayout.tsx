@@ -34,7 +34,8 @@ export function PantryLayout() {
   const searchId = useId();
 
   return (
-    <>
+    // `pantry-page` lets the CSS give this page (only) a wider column for the stock table.
+    <div className="pantry-page">
       <header className="page-header">
         <h1>Pantry</h1>
         <Link className="button" to="/add">
@@ -77,6 +78,6 @@ export function PantryLayout() {
           <Outlet context={{ query } satisfies PantryOutletContext} />
         </>
       )}
-    </>
+    </div>
   );
 }

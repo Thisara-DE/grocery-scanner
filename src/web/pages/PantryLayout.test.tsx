@@ -158,6 +158,14 @@ describe('PantryLayout: search', () => {
     expect(levels).toEqual(['H1']);
   });
 
+  it('wraps the page in .pantry-page, which the CSS widens for the table', async () => {
+    serve(chickpeasAndLentils());
+    const { container } = renderAt();
+    await screen.findByRole('button', { name: /Chickpeas/ });
+
+    expect(container.querySelector('.pantry-page')).not.toBeNull();
+  });
+
   it('links to the add page from the header', async () => {
     serve(chickpeasAndLentils());
     renderAt();

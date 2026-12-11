@@ -435,6 +435,7 @@ input[aria-invalid='true'] {
   font-size: 0.85rem;
   font-weight: 650;
   text-align: left;
+  white-space: nowrap;
 }
 
 .stock-table th.num .sort-button {
@@ -444,15 +445,10 @@ input[aria-invalid='true'] {
 .sort-button::after {
   content: '\2195';
   content: '\2195' / '';
-  opacity: 0.55;
 }
 
 .stock-table th[aria-sort] .sort-button {
   color: var(--text);
-}
-
-.stock-table th[aria-sort] .sort-button::after {
-  opacity: 1;
 }
 
 .stock-table th[aria-sort='ascending'] .sort-button::after {
@@ -495,17 +491,29 @@ input[aria-invalid='true'] {
 .entry-count {
   font-size: 0.85rem;
   font-weight: 500;
+  white-space: nowrap;
+}
+
+.product-lot {
+  display: block;
+  color: var(--muted);
+  font-size: 0.85rem;
 }
 
 /* A product's entries, opened by the button above. Each is a link to its stock page. */
 .entry-list {
-  margin: 0.25rem 0 0;
+  margin: 0.5rem 0 0;
   padding: 0;
   list-style: none;
 }
 
+.entry-list li {
+  padding: 0.25rem 0;
+}
+
+/* The edge between two entries, as clear as the edge of a field. */
 .entry-list li + li {
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--field-border);
 }
 
 .entry-link {
@@ -591,6 +599,15 @@ input[aria-invalid='true'] {
 
   .stock-table th.num .sort-button {
     justify-content: flex-start;
+  }
+
+  /* The global hover colour is the filled button's; a chip needs its own, with readable text. */
+  .stock-table th:not([aria-sort]) .sort-button:hover:not(:disabled) {
+    background: var(--accent-soft-hover);
+  }
+
+  .stock-table th[aria-sort] .sort-button:hover:not(:disabled) {
+    background: var(--accent-hover);
   }
 
   .stock-table th[aria-sort] .sort-button {
@@ -973,6 +990,18 @@ fieldset > .choice:has(input:checked) {
 @media (min-width: 640px) {
   main {
     padding: 1.5rem 1rem 4rem;
+  }
+
+  /* The pantry page holds a six-column table, so it gets a wider column (and the account bar
+     above it, to stay in line). Add, Stock and Sign in keep the narrow one. */
+  body:has(.pantry-page) main,
+  body:has(.pantry-page) .account-bar {
+    max-width: 64rem;
+  }
+
+  /* A search box as wide as the table would be a long way to reach. */
+  .pantry-page .search {
+    max-width: 32rem;
   }
 
   .stock-section,

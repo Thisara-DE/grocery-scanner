@@ -4,6 +4,7 @@
 
 import { useId, useState } from 'react';
 import { Link } from 'react-router';
+import { NOT_SORTED } from '../../domain/categories';
 import type { SortColumn, StockTableOrder, StockTableRow } from '../../domain/stock-table';
 import type { PantryRow } from '../../domain/view';
 import type { SortingStatus } from '../../server/service';
@@ -21,7 +22,7 @@ const COLUMNS: ReadonlyArray<{ heading: string; sort: SortColumn }> = [
 
 /** What the Type cell says: the type; else that Claude is still on it; else that it has none. */
 export function typeLabel(category: string, productId: string, sorting: SortingStatus): string {
-  if (category !== '') return category;
+  if (category !== NOT_SORTED) return category;
   // A paused sorter, an off one, or one that has given up on this product will not fill it in.
   if (sorting.state === 'working' && !sorting.gaveUp.includes(productId)) return 'Sorting…';
   return 'Not sorted';
@@ -62,6 +63,10 @@ function ProductCell({ row }: { row: StockTableRow }) {
     return (
       <td data-label="Product" className="product-cell">
         <Link to={stockPath(only.stock_id)}>{row.name}</Link>
+        {/* A search can match the lot, so a one-entry row shows it: no unexplained match. */}
+        {only.manufacturer_lot !== '' && (
+          <span className="product-lot">Lot {only.manufacturer_lot}</span>
+        )}
       </td>
     );
   }
@@ -105,7 +110,7 @@ interface Props {
 export function StockTable({ rows, order, sorting, onSort }: Props) {
   return (
     <div className="stock-table-wrap">
-      <table className="stock-table">
+      <table className="stock-table" aria-label="Current stock">
         <thead>
           <tr>
             {COLUMNS.map(({ heading, sort }) => (
@@ -131,7 +136,10 @@ export function StockTable({ rows, order, sorting, onSort }: Props) {
                 <ProductCell row={row} />
                 <td data-label="Brand and size">{details}</td>
                 <td data-label="Place">{row.place}</td>
-                <td data-label="Type" className={row.category === '' ? 'type-missing' : undefined}>
+                <td
+                  data-label="Type"
+                  className={row.category === NOT_SORTED ? 'type-missing' : undefined}
+                >
                   {type}
                 </td>
                 <td data-label="Quantity" className="num">

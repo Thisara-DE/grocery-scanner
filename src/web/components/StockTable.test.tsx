@@ -81,6 +81,25 @@ describe('StockTable', () => {
     expect(within(chickpeasInPantry as HTMLElement).getAllByRole('cell')[4]).toHaveTextContent('5');
   });
 
+  it('has a name, so a screen reader says what the table is', () => {
+    renderTable([addCommand(1)]);
+
+    expect(screen.getByRole('table', { name: 'Current stock' })).toBeInTheDocument();
+  });
+
+  it('shows the lot of a one-entry row under its name, and nothing when there is no lot', () => {
+    renderTable([
+      addCommand(1, { manufacturerLot: 'ABC123' }),
+      addCommand(2, { product: lentils }),
+    ]);
+
+    const chickpeas = screen.getByRole('link', { name: 'Chickpeas' }).closest('td') as HTMLElement;
+    const lentilsCell = screen.getByRole('link', { name: 'Lentils' }).closest('td') as HTMLElement;
+
+    expect(chickpeas).toHaveTextContent('Lot ABC123');
+    expect(lentilsCell).not.toHaveTextContent('Lot');
+  });
+
   it('labels every cell for the phone layout, which reads the label from data-label', () => {
     renderTable([addCommand(1)]);
 
