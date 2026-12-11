@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { ignoresSwipe, swipeStep } from './tabSwipe';
+import { HOLDS_TAB, ignoresSwipe, swipeStep, tabIsHeld } from './tabSwipe';
 
 const WIDTH = 400;
 
@@ -93,5 +93,23 @@ describe('ignoresSwipe', () => {
     boundary.innerHTML = '<p id="t">x</p>';
     outer.append(boundary);
     expect(ignoresSwipe(boundary.querySelector('#t')!, boundary)).toBe(false);
+  });
+});
+
+describe('tabIsHeld', () => {
+  afterEach(() => {
+    document.body.replaceChildren();
+  });
+
+  it('is false on an ordinary page', () => {
+    document.body.innerHTML = '<p>Lentils</p>';
+    expect(tabIsHeld(document)).toBe(false);
+  });
+
+  it('is true while something on the page carries HOLDS_TAB', () => {
+    const panel = document.createElement('div');
+    for (const [name, value] of Object.entries(HOLDS_TAB)) panel.setAttribute(name, value);
+    document.body.append(panel);
+    expect(tabIsHeld(document)).toBe(true);
   });
 });

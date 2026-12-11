@@ -9,6 +9,7 @@ import { jsonResponse, snapshotFrom } from '../test-snapshot';
 import { PantryProvider, usePantry } from '../usePantry';
 import { CurrentStockTab } from './CurrentStockTab';
 import { NotBuiltTab } from './NotBuiltTab';
+import { HOLDS_TAB } from '../tabSwipe';
 import { PantryLayout } from './PantryLayout';
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -348,6 +349,19 @@ describe('PantryLayout: swiping between tabs', () => {
     // Even if the box were below the bar, a drag there moves the text cursor.
     swipe(screen.getByRole('searchbox', { name: 'Search pantry' }), 600, 400);
     expect(currentTab()).toBe('Current stock');
+  });
+
+  it('does nothing while something on the page holds the tab (an ad upload under way)', async () => {
+    serve(chickpeasAndLentils());
+    renderAt('/bogo', <div {...HOLDS_TAB}>Reading page 4 of 12</div>);
+    await screen.findByText('The weekly ad page.');
+
+    swipe(screen.getByText('Reading page 4 of 12'), 400, 600);
+    swipe(tabBar(), 400, 600);
+    swipe(document.body, 400, 600, { y: 700 });
+
+    expect(currentTab()).toBe('Publix BOGO');
+    expect(screen.getByText('The weekly ad page.')).toBeInTheDocument();
   });
 
   it('ignores a two-finger swipe (a pinch)', async () => {

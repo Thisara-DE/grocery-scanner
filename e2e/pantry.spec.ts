@@ -6,6 +6,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { swipe } from './touch';
 
 // Real, valid barcodes (the last digit is a correct check digit), one per product below.
 const CHICKPEAS_BARCODE = '036000291452';
@@ -216,22 +217,6 @@ test('the three tabs are there, Recipes says it is not built yet, and Publix BOG
   // bogo.spec.ts, which saves an ad on the same server; this test only looks for the button.
   await expect(page.getByRole('button', { name: 'Upload weekly ad' })).toBeVisible();
 });
-
-/**
- * A real one-finger swipe through Chrome's touch input (not events made up in the page), from
- * (`fromX`, `y`) to (`toX`, `y`) in a few steps.
- */
-async function swipe(page: Page, fromX: number, toX: number, y: number): Promise<void> {
-  const cdp = await page.context().newCDPSession(page);
-  const point = (x: number) => [{ x, y }];
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: point(fromX) });
-  for (let i = 1; i <= 5; i++) {
-    const x = fromX + ((toX - fromX) * i) / 5;
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: point(x) });
-  }
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-  await cdp.detach();
-}
 
 test('on a phone, a sideways swipe on or below the tab bar changes tab; above it does not', async ({
   page,

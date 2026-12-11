@@ -48,3 +48,15 @@ export function ignoresSwipe(target: Element, boundary: Element): boolean {
   }
   return false;
 }
+
+/**
+ * Spread on an element whose state is lost when its tab is left (the open ad upload): while it is
+ * on the page, a swipe never changes tab, wherever it starts. Tapping a tab still works, since
+ * that is never an accident.
+ */
+export const HOLDS_TAB = { 'data-holds-tab': '' } as const;
+
+/** True while something on the page carries HOLDS_TAB. */
+export function tabIsHeld(doc: Document): boolean {
+  return doc.querySelector('[data-holds-tab]') !== null;
+}

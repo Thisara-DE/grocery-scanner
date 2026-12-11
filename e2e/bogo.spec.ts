@@ -12,6 +12,7 @@ import { Buffer } from 'node:buffer';
 import { crc32, deflateSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
+import { swipe } from './touch';
 
 const TWO_PAGE_PDF = fileURLToPath(new URL('./fixtures/two-page-ad.pdf', import.meta.url));
 // A real, valid barcode (see pantry.spec.ts), used by no other test.
@@ -234,5 +235,35 @@ test.describe.serial('the Publix BOGO tab', () => {
     await expectSummaryOfThreeItems(page);
     await page.getByRole('button', { name: 'Cancel' }).click();
     await expect(page.getByRole('button', { name: 'Upload weekly ad' })).toBeVisible();
+  });
+
+  test('on a phone, a sideways swipe does not leave the tab while an upload is open (F31)', async ({
+    page,
+    isMobile,
+  }) => {
+    test.skip(!isMobile, 'swiping is a touch gesture');
+    // The test before ended with no To buy marks, so this upload goes straight to the summary.
+    await page.goto('/bogo');
+    await chooseFiles(page, TWO_PAGE_PDF);
+    await expectSummaryOfThreeItems(page);
+
+    const width = page.viewportSize()!.width;
+    const heading = (await page
+      .getByRole('heading', { name: 'Found 3 BOGO items' })
+      .boundingBox())!;
+    const bar = (await page.getByRole('navigation', { name: 'Pantry sections' }).boundingBox())!;
+    // Right, on the panel and on the tab bar: either would go to Recipes and drop the reading.
+    await swipe(page, width * 0.25, width * 0.75, heading.y + heading.height / 2);
+    await swipe(page, width * 0.25, width * 0.75, bar.y + bar.height / 2);
+
+    await expect(page).toHaveURL(/\/bogo$/);
+    await expect(page.getByRole('heading', { name: 'Found 3 BOGO items' })).toBeVisible();
+    await expect(page.getByLabel('Store')).toHaveValue('Test Market');
+
+    // Once the upload is closed, the swipe works again.
+    await page.getByRole('button', { name: 'Cancel' }).click();
+    await expect(page.getByRole('button', { name: 'Upload weekly ad' })).toBeVisible();
+    await swipe(page, width * 0.25, width * 0.75, bar.y + bar.height / 2);
+    await expect(page).toHaveURL(/\/recipes$/);
   });
 });

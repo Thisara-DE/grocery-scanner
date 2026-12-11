@@ -1,12 +1,13 @@
 // Changes tab on a sideways swipe that starts on the tab bar or anywhere below it, empty space
 // under a short tab included; the lines above the bar (header, search box) are left out. Moves
-// one tab at a time and stops at the first and last.
+// one tab at a time and stops at the first and last, and does nothing while the page holds the tab
+// (HOLDS_TAB: an ad upload under way).
 
 import { useEffect, useRef } from 'react';
 import type { RefObject } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { tabPathAfter } from './components/Tabs';
-import { ignoresSwipe, swipeStep, type TouchPoint } from './tabSwipe';
+import { ignoresSwipe, swipeStep, tabIsHeld, type TouchPoint } from './tabSwipe';
 
 /** `tabBar`: the tab bar; while it is not drawn (the pantry still loading), swipes do nothing. */
 export function useTabSwipe(tabBar: RefObject<HTMLElement | null>): void {
@@ -27,6 +28,7 @@ export function useTabSwipe(tabBar: RefObject<HTMLElement | null>): void {
       const touch = event.touches[0];
       const bar = tabBar.current;
       if (event.touches.length !== 1 || touch === undefined || bar === null) return;
+      if (tabIsHeld(document)) return;
       if (touch.clientY < bar.getBoundingClientRect().top) return;
       if (event.target instanceof Element && ignoresSwipe(event.target, document.body)) return;
       start = { x: touch.clientX, y: touch.clientY, t: event.timeStamp };
