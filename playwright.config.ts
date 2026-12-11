@@ -56,6 +56,8 @@ export default defineConfig({
       // Tests must never call Claude: sorting is off and a key from somebody's .env is blanked.
       PRODUCT_SORTING: 'off',
       ANTHROPIC_API_KEY: '',
+      // The BOGO tab is tested with a fixed reader that never calls Claude (development login only).
+      BOGO_READER: 'canned',
       // `npm start` also reads the household's .env, but a setting that is already in the
       // environment wins over the file. These are set (blank means "not set") so nothing in
       // somebody's .env, such as a different HOST or demo mode, can change what the tests run on.
