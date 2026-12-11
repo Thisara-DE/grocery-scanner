@@ -6,8 +6,13 @@ import { existsSync, readFileSync } from 'node:fs';
 import Anthropic from '@anthropic-ai/sdk';
 import { buildApp } from './app';
 import { devAllowedHostnames, devAuthenticator, signedOutAuthenticator } from './auth';
+import { cannedPageReader } from './bogo-canned';
+import { BogoReadings } from './bogo-readings';
+import { BogoService } from './bogo-service';
+import { BogoFileStore } from './bogo-store';
+import { createClaudePageReader } from './claude-bogo';
 import { createClaudeClassifier } from './claude-classifier';
-import { ConfigError, loadConfig, sortingStartLine, type Config } from './config';
+import { bogoStartLine, ConfigError, loadConfig, sortingStartLine, type Config } from './config';
 import { FileStore } from './file-store';
 import { createGoogleIdentityProvider } from './identity';
 import { logRequest } from './logging';
@@ -109,6 +114,38 @@ async function main(): Promise<void> {
     sorter.start();
   }
 
+  // The BOGO ad has its own file, so a damaged one cannot stop the pantry: the app starts with no ad.
+  const bogoService = new BogoService(
+    new BogoFileStore(config.bogoFile, console.log),
+    () => new Date(),
+    console.log,
+  );
+  await bogoService.init();
+
+  // Reading an ad is off with no key, with BOGO_READING=off and in the demo; the rest of the tab
+  // (the saved ad and its To buy list) works either way. The line says which, never the key.
+  console.log(bogoStartLine(config));
+  const bogoReadings = config.bogoReading
+    ? new BogoReadings({
+        reader:
+          config.bogoReader === 'canned'
+            ? cannedPageReader()
+            : createClaudePageReader({
+                // Its own client: the page calls set their own time limit, and no retries.
+                client: new Anthropic({
+                  apiKey: config.anthropicApiKey,
+                  timeout: 90_000,
+                  maxRetries: 0,
+                }),
+                model: config.bogoModel,
+              }),
+        bogo: bogoService,
+        pantry: service,
+        now: Date.now,
+        newId: randomUUID,
+      })
+    : null;
+
   // The built web app is optional: during `npm run dev` Vite serves it, so the server is API-only.
   const serveWeb = existsSync(config.webRoot);
   if (!serveWeb) {
@@ -128,6 +165,7 @@ async function main(): Promise<void> {
             userAgent: catalogUserAgent(appVersion(), config.publicUrl),
           }),
     ),
+    bogo: { service: bogoService, readings: bogoReadings },
     allowlist: config.allowlist,
     ...signInSettings(config),
     demo: config.demo,
