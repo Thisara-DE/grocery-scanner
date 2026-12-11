@@ -4,11 +4,13 @@
 
 import { useId, useMemo, useRef, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
+import { knownCategories } from '../../domain/categories';
 import { DATE_KIND_VALUES, DATE_PRECISION_VALUES } from '../../domain/gs1';
 import type { DateRecord, MovementRecord, StockRecord } from '../../domain/records';
 import type { PantrySnapshot } from '../../server/service';
 import { BarcodeField } from '../components/BarcodeField';
 import { TextField } from '../components/TextField';
+import { TypePicker } from '../components/TypePicker';
 import { describeDate, LOCALE } from '../dates';
 import { messageFor } from '../messages';
 import { usePantry } from '../usePantry';
@@ -169,9 +171,8 @@ function StockDetail({ stock, snapshot }: { stock: StockRecord; snapshot: Pantry
   // A scanner's Enter must never press another button on this page: it belongs to the attach field.
   useScannerFocus(attachRef);
 
-  const productName =
-    snapshot.products.find((product) => product.product_id === stock.product_id)?.name ??
-    'Unknown product';
+  const product = snapshot.products.find((row) => row.product_id === stock.product_id);
+  const productName = product?.name ?? 'Unknown product';
 
   const dates = snapshot.dates.filter((date) => date.stock_id === stock.stock_id);
   const scans = snapshot.scans.filter((scan) => scan.stock_id === stock.stock_id);
@@ -260,6 +261,24 @@ function StockDetail({ stock, snapshot }: { stock: StockRecord; snapshot: Pantry
           Recount
         </button>
       </Section>
+
+      {product !== undefined && (
+        <Section title="Type">
+          <TypePicker
+            // A new key (the type changed) starts the picker again on the saved type.
+            key={product.category}
+            current={product.category}
+            known={knownCategories(snapshot.products)}
+            canSortAgain={snapshot.sorting.state !== 'off'}
+            busy={actions.saving}
+            error={actions.typeError}
+            onSave={(category) => void actions.saveType(product.product_id, category)}
+            onSortAgain={() => void actions.sortAgain(product.product_id)}
+            onEdit={actions.clearTypeError}
+          />
+          <Failure failure={actions.failure} action="type" />
+        </Section>
+      )}
 
       <Section title="Attach barcode">
         <BarcodeField inputRef={attachRef} onScan={(raw) => void actions.attach(raw)} />

@@ -7,13 +7,16 @@ import {
   addCommand,
   attachScanCommand,
   bestBefore,
+  clearCategoryCommand,
   consumeCommand,
+  prd,
   recountCommand,
+  setCategoryCommand,
   stk,
   undoCommand,
   uuid,
 } from '../../domain/test-helpers';
-import type { PantrySnapshot } from '../../server/service';
+import type { PantrySnapshot, SortingStatus } from '../../server/service';
 import * as api from '../api';
 import { messageFor } from '../messages';
 import { snapshotFrom } from '../test-snapshot';
@@ -113,6 +116,9 @@ const recountButton = () => screen.getByRole('button', { name: 'Recount' });
 const quantityField = () => screen.getByLabelText('Quantity');
 const countedField = () => screen.getByLabelText('Counted quantity');
 const attachField = () => screen.getByLabelText('Scan or type a barcode');
+const typeSelect = () => screen.getByRole('combobox', { name: 'Type' });
+const newTypeField = () => screen.getByLabelText('New type');
+const saveTypeButton = () => screen.getByRole('button', { name: 'Save type' });
 
 /** Replaces the number in a number field (the field starts with a value in it). */
 async function setNumber(user: User, field: HTMLElement, value: string) {
@@ -713,5 +719,220 @@ describe('StockPage: history', () => {
     await user.click(addEntryUndo());
     await screen.findByText(messageFor('network_error'));
     expect(posted(1).operationId).toBe(posted(0).operationId);
+  });
+});
+
+describe('StockPage: type', () => {
+  const PRODUCT_ID = prd(1);
+  const working: SortingStatus = { state: 'working', gaveUp: [] };
+  const byClaude = (n: number) =>
+    setCategoryCommand(n, PRODUCT_ID, 'Canned beans', 'derived_estimate');
+  const byPerson = (n: number, category: string) =>
+    setCategoryCommand(n, PRODUCT_ID, category, 'household_action');
+  /** The chickpeas after `more`, with sorting on, so the sort-again choice is offered. */
+  const sorting = (...more: Command[]) =>
+    snapshotFrom([fiveChickpeas, ...more], '2026-12-08', working);
+
+  it('the select starts on the product type, or on "Not sorted" when it has none', async () => {
+    await openPage();
+    expect(typeSelect()).toHaveDisplayValue('Not sorted');
+    expect(saveTypeButton()).toBeDisabled();
+  });
+
+  it('starts on the product\'s own type, with no "Not sorted" choice left', async () => {
+    getPantry.mockResolvedValue(sorting(byClaude(2)));
+    await openPage();
+
+    expect(typeSelect()).toHaveDisplayValue('Canned beans');
+    expect(screen.queryByRole('option', { name: 'Not sorted' })).toBeNull();
+  });
+
+  it("lists a person's own type, and the starting types", async () => {
+    getPantry.mockResolvedValue(snapshotFrom([fiveChickpeas, byPerson(2, 'Weekend bakes')]));
+    await openPage();
+
+    expect(typeSelect()).toHaveDisplayValue('Weekend bakes');
+    expect(screen.getByRole('option', { name: 'Soups' })).toBeInTheDocument();
+  });
+
+  it('saving a listed type sends set_category with source household_action', async () => {
+    answerWith(snapshotFrom([fiveChickpeas, byPerson(2, 'Soups')]));
+    const user = await openPage();
+
+    await user.selectOptions(typeSelect(), 'Soups');
+    await user.click(saveTypeButton());
+
+    expect(posted(0)).toEqual({
+      action: 'set_category',
+      operationId: uuid(101),
+      productId: PRODUCT_ID,
+      category: 'Soups',
+      source: 'household_action',
+    });
+    await confirmed('Type saved');
+    expect(typeSelect()).toHaveDisplayValue('Soups');
+  });
+
+  it('a new type that matches a known one apart from capitals is sent with the known spelling', async () => {
+    answerWith(snapshotFrom([fiveChickpeas, byPerson(2, 'Soups')]));
+    const user = await openPage();
+
+    await user.selectOptions(typeSelect(), 'New type…');
+    await user.type(newTypeField(), ' soups ');
+    await user.click(saveTypeButton());
+
+    expect(posted(0)).toMatchObject({ action: 'set_category', category: 'Soups' });
+    await confirmed('Type saved');
+    // The New type field goes away once the type is saved.
+    expect(screen.queryByLabelText('New type')).toBeNull();
+  });
+
+  it('saves a genuinely new type as typed, trimmed', async () => {
+    answerWith(snapshotFrom([fiveChickpeas, byPerson(2, 'Frozen meals')]));
+    const user = await openPage();
+
+    await user.selectOptions(typeSelect(), 'New type…');
+    await user.type(newTypeField(), '  Frozen meals ');
+    await user.click(saveTypeButton());
+
+    expect(posted(0)).toMatchObject({ category: 'Frozen meals' });
+    await confirmed('Type saved');
+    expect(typeSelect()).toHaveDisplayValue('Frozen meals');
+  });
+
+  it('an empty new type shows an error and sends nothing', async () => {
+    const user = await openPage();
+
+    await user.selectOptions(typeSelect(), 'New type…');
+    await user.type(newTypeField(), '   ');
+    await user.click(saveTypeButton());
+
+    expect(postOperation).not.toHaveBeenCalled();
+    expect(screen.getByText('Type is required')).toBeInTheDocument();
+    expect(newTypeField()).toHaveAttribute('aria-invalid', 'true');
+
+    // Typing again takes the message away.
+    await user.type(newTypeField(), 'x');
+    expect(screen.queryByText('Type is required')).toBeNull();
+  });
+
+  it('limits the new type to 60 characters', async () => {
+    const user = await openPage();
+
+    await user.selectOptions(typeSelect(), 'New type…');
+
+    expect(newTypeField()).toHaveAttribute('maxlength', '60');
+  });
+
+  it('shows the message for a refused save and keeps the choice', async () => {
+    postOperation.mockRejectedValueOnce(new api.ApiError('unknown_product', 'x'));
+    const user = await openPage();
+
+    await user.selectOptions(typeSelect(), 'Soups');
+    await user.click(saveTypeButton());
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(messageFor('unknown_product'));
+    expect(typeSelect()).toHaveDisplayValue('Soups');
+  });
+
+  it('"Let Claude sort it again" sends clear_category for that product', async () => {
+    getPantry.mockResolvedValue(sorting(byClaude(2)));
+    answerWith(sorting(byClaude(2), clearCategoryCommand(3, { productId: PRODUCT_ID })));
+    const user = await openPage();
+
+    await user.selectOptions(typeSelect(), 'Let Claude sort it again');
+    await user.click(saveTypeButton());
+
+    expect(posted(0)).toEqual({
+      action: 'clear_category',
+      operationId: uuid(101),
+      target: { productId: PRODUCT_ID },
+    });
+    await confirmed('Claude will sort it again');
+    expect(typeSelect()).toHaveDisplayValue('Not sorted');
+  });
+
+  it("can hand a person's own type back to Claude", async () => {
+    getPantry.mockResolvedValue(sorting(byPerson(2, 'Weekend bakes')));
+    answerWith(
+      sorting(byPerson(2, 'Weekend bakes'), clearCategoryCommand(3, { productId: PRODUCT_ID })),
+    );
+    const user = await openPage();
+
+    await user.selectOptions(typeSelect(), 'Let Claude sort it again');
+    await user.click(saveTypeButton());
+
+    expect(posted(0)).toMatchObject({
+      action: 'clear_category',
+      target: { productId: PRODUCT_ID },
+    });
+  });
+
+  it('has no "Let Claude sort it again" when sorting is off', async () => {
+    await openPage();
+
+    expect(screen.queryByRole('option', { name: 'Let Claude sort it again' })).toBeNull();
+    expect(screen.getByRole('option', { name: 'New type…' })).toBeInTheDocument();
+  });
+
+  it.each(['working', 'paused'] as const)(
+    'has "Let Claude sort it again" when sorting is %s',
+    async (state) => {
+      getPantry.mockResolvedValue(
+        snapshotFrom([fiveChickpeas], '2026-12-08', { state, gaveUp: [] }),
+      );
+      await openPage();
+
+      expect(screen.getByRole('option', { name: 'Let Claude sort it again' })).toBeInTheDocument();
+    },
+  );
+
+  it('a retry after a timeout reuses the operation id', async () => {
+    postOperation.mockRejectedValueOnce(new api.ApiError('network_error', 'offline'));
+    const user = await openPage();
+    await user.selectOptions(typeSelect(), 'Soups');
+    await user.click(saveTypeButton());
+    await screen.findByRole('alert');
+
+    answerWith(snapshotFrom([fiveChickpeas, byPerson(2, 'Soups')]));
+    await user.click(saveTypeButton());
+
+    await confirmed('Type saved');
+    expect(posted(1).operationId).toBe(posted(0).operationId);
+  });
+
+  it('a retry of "sort it again" after a timeout reuses the operation id', async () => {
+    getPantry.mockResolvedValue(sorting(byClaude(2)));
+    postOperation.mockRejectedValueOnce(new api.ApiError('network_error', 'offline'));
+    const user = await openPage();
+    await user.selectOptions(typeSelect(), 'Let Claude sort it again');
+    await user.click(saveTypeButton());
+    await screen.findByRole('alert');
+
+    answerWith(sorting(byClaude(2), clearCategoryCommand(3, { productId: PRODUCT_ID })));
+    await user.click(saveTypeButton());
+
+    await confirmed('Claude will sort it again');
+    expect(posted(1).operationId).toBe(posted(0).operationId);
+  });
+
+  it("a scanner's Enter in the New type field does not save", async () => {
+    const user = await openPage();
+
+    await user.selectOptions(typeSelect(), 'New type…');
+    await user.type(newTypeField(), 'Frozen meals{Enter}');
+
+    expect(postOperation).not.toHaveBeenCalled();
+    expect(newTypeField()).toHaveValue('Frozen meals');
+  });
+
+  it('does not press Save type when a scan ends with Enter', async () => {
+    const user = await openPage();
+    await user.selectOptions(typeSelect(), 'Soups');
+    saveTypeButton().focus();
+
+    await user.keyboard('{Enter}');
+
+    expect(postOperation).not.toHaveBeenCalled();
   });
 });
