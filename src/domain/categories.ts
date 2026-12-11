@@ -50,10 +50,16 @@ export function knownCategories(products: readonly ProductRecord[]): string[] {
   return [...byKey.values()].sort((a, b) => a.localeCompare(b));
 }
 
+/** The known type with the same key as `text`, spelled the household's way, or undefined for a new type. */
+export function findKnownCategory(text: string, known: readonly string[]): string | undefined {
+  const key = categoryKey(text);
+  if (key === NOT_SORTED) return undefined;
+  return known.find((name) => categoryKey(name) === key);
+}
+
 /** The known spelling when the key matches; otherwise the text trimmed with spaces collapsed. */
 export function canonicalCategory(text: string, known: readonly string[]): string {
-  const key = categoryKey(text);
-  return known.find((name) => categoryKey(name) === key) ?? tidy(text);
+  return findKnownCategory(text, known) ?? tidy(text);
 }
 
 // A type is shown in the table and sent back by Claude, so only plain label text is allowed:

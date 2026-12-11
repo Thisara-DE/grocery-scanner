@@ -1,5 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { describe, expect, it, vi } from 'vitest';
+import { isUsableCategory } from '../domain/categories';
 import { createClaudeClassifier, SYSTEM_PROMPT } from './claude-classifier';
 import { ClassifierFailedError, ClassifierUnavailableError } from './product-sorter';
 
@@ -112,16 +113,42 @@ describe('createClaudeClassifier', () => {
     },
   );
 
-  describe('any Anthropic.APIError throws ClassifierUnavailableError whose message carries the status and never the key', () => {
-    // The SDK's own message can echo request details, so each one here holds the fake key.
-    const leaky = `request failed for x-api-key ${FAKE_KEY}`;
+  describe('a household type that Claude picks from the list', () => {
+    // A person may save any text up to 60 characters, so these fail isUsableCategory.
+    const HOUSEHOLD_TYPES = [
+      'Baby food (6+ months)',
+      'Baby food and toddler snacks (6+ months, stage 2)',
+    ];
+
+    it.each(HOUSEHOLD_TYPES)(
+      'is accepted and returned in the known spelling (%s)',
+      async (type) => {
+        expect(isUsableCategory(type)).toBe(false);
+        const { classify } = classifierWith({
+          parsed_output: { type: ` ${type.toLowerCase().replace(/ /g, '   ')} ` },
+        });
+        await expect(classify.classify(PRODUCT, [...KNOWN, type])).resolves.toBe(type);
+      },
+    );
+
+    it('still rejects an answer with the same characters that is not on the list', async () => {
+      const { classify } = classifierWith({ parsed_output: { type: 'Baby food (6+ months)' } });
+      await expect(classify.classify(PRODUCT, KNOWN)).rejects.toBeInstanceOf(ClassifierFailedError);
+    });
+  });
+
+  // The SDK's own message can echo request details, so each one here holds the fake key.
+  const leaky = `request failed for x-api-key ${FAKE_KEY}`;
+
+  describe('an Anthropic.APIError that is not about this one product throws ClassifierUnavailableError, with the status in its message and reason and never the key', () => {
     const statusErrors: [number, string][] = [
-      [400, 'BadRequestError'],
       [401, 'AuthenticationError'],
       [403, 'PermissionDeniedError'],
       [404, 'NotFoundError'],
+      [408, 'RequestTimeoutError'],
       [429, 'RateLimitError'],
       [500, 'InternalServerError'],
+      [529, 'OverloadedError'],
     ];
 
     it.each(statusErrors)('status %i', async (status, className) => {
@@ -137,6 +164,8 @@ describe('createClaudeClassifier', () => {
       expect(message).toContain(className);
       expect(message).not.toContain(FAKE_KEY);
       expect(message).not.toContain(leaky);
+      // The typed reason is what the sorter logs: the status and class name, nothing else.
+      expect((thrown as ClassifierUnavailableError).reason).toBe(`${status} ${className}`);
     });
 
     it('a connection error', async () => {
@@ -147,6 +176,7 @@ describe('createClaudeClassifier', () => {
       expect(thrown).toBeInstanceOf(ClassifierUnavailableError);
       expect((thrown as Error).message).toContain('APIConnectionError');
       expect((thrown as Error).message).not.toContain(FAKE_KEY);
+      expect((thrown as ClassifierUnavailableError).reason).toBe('APIConnectionError');
     });
 
     it('a timeout', async () => {
@@ -157,6 +187,31 @@ describe('createClaudeClassifier', () => {
       expect(thrown).toBeInstanceOf(ClassifierUnavailableError);
       expect((thrown as Error).message).toContain('APIConnectionTimeoutError');
       expect((thrown as Error).message).not.toContain(FAKE_KEY);
+      expect((thrown as ClassifierUnavailableError).reason).toBe('APIConnectionTimeoutError');
+    });
+  });
+
+  // These three are the API saying this request is wrong, which a different product's text could
+  // fix. They count as a try for the product, so one bad product cannot stall all sorting for good.
+  describe('a 400, 413 or 422 from the API throws ClassifierFailedError, which counts a try', () => {
+    it.each([
+      [400, 'BadRequestError'],
+      [413, 'ContentTooLargeError'],
+      [422, 'UnprocessableEntityError'],
+    ])('status %i', async (status, className) => {
+      const error = Anthropic.APIError.generate(status, { type: 'error' }, leaky, new Headers());
+      const { classify } = classifierWith(() => {
+        throw error;
+      });
+
+      const thrown = await classify.classify(PRODUCT, KNOWN).catch((caught: unknown) => caught);
+      expect(thrown).toBeInstanceOf(ClassifierFailedError);
+      const message = (thrown as Error).message;
+      expect(message).toContain(String(status));
+      expect(message).toContain(className);
+      expect(message).not.toContain(FAKE_KEY);
+      expect(message).not.toContain(leaky);
+      expect((thrown as Error).cause).toBeUndefined();
     });
   });
 
@@ -183,6 +238,7 @@ describe('createClaudeClassifier', () => {
     const thrown = await classify.classify(PRODUCT, KNOWN).catch((caught: unknown) => caught);
     expect(thrown).toBeInstanceOf(ClassifierUnavailableError);
     expect((thrown as Error).message).toContain('CredentialsError');
+    expect((thrown as ClassifierUnavailableError).reason).toBe('CredentialsError');
   });
 
   it('says in its message that Claude refused or could not be reached, with status and class only', async () => {

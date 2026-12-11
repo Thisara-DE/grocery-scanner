@@ -1,4 +1,6 @@
+import Anthropic from '@anthropic-ai/sdk';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { isUsableCategory } from '../domain/categories';
 import {
   addCommand,
   clearCategoryCommand,
@@ -8,6 +10,7 @@ import {
   uuid,
 } from '../domain/test-helpers';
 import type { OperationRecord, PantryState } from '../domain/records';
+import { createClaudeClassifier } from './claude-classifier';
 import {
   ClassifierFailedError,
   ClassifierUnavailableError,
@@ -19,6 +22,9 @@ import { PantryService } from './service';
 import { MemoryStore } from './store';
 
 const MINUTE = 60_000;
+
+// A made-up string that looks like a key, to prove it never comes out in a log line.
+const FAKE_KEY = 'sk-ant-test-0000-not-a-real-key';
 
 /** A store whose next commits can be told to fail. */
 class FlakyStore extends MemoryStore {
@@ -157,6 +163,56 @@ describe('ProductSorter', () => {
     expect(categoryOf(service, 1)).toBe('Soups');
     expect(categoryOf(service, 2)).toBe('Frozen meals');
     sorter.stop();
+  });
+
+  describe("a household's own type, which Claude may pick from the list it was given", () => {
+    // A person may save any text up to 60 characters, so these fail isUsableCategory ("+" is not
+    // allowed in a new type). One is 40 characters or fewer, one is 41 to 60.
+    const HOUSEHOLD_TYPES = [
+      'Baby food (6+ months)',
+      'Baby food and toddler snacks (6+ months, stage 2)',
+    ];
+
+    it.each(HOUSEHOLD_TYPES)('is saved in the known spelling (%s)', async (type) => {
+      expect(isUsableCategory(type)).toBe(false);
+      const classifier = new FakeClassifier(() => ` ${type.toLowerCase().replace(/ /g, '  ')} `);
+      const log = vi.fn();
+      const { service, sorter } = await setup(classifier, new MemoryStore(), log);
+      await service.execute(addProduct(1, 'Puree pouch'));
+      await service.execute(addProduct(2, 'Rusks'));
+      await service.execute(setCategoryCommand(3, prd(2), type, 'household_action'));
+
+      sorter.start();
+      await sorter.idle();
+
+      expect(categoryOf(service, 1)).toBe(type);
+      expect(service.snapshot().products[0]?.category_source).toBe('derived_estimate');
+      // It was an answer like any other: no failed try, nothing logged.
+      expect(log).not.toHaveBeenCalled();
+      expect(classifier.calls).toHaveLength(1);
+      sorter.stop();
+    });
+
+    it('does not make an unknown answer with the same characters usable', async () => {
+      const classifier = new FakeClassifier((n) => (n === 1 ? 'Baby food (6+ months)' : 'Soups'));
+      const log = vi.fn();
+      const { service, sorter } = await setup(classifier, new MemoryStore(), log);
+      await service.execute(addProduct(1, 'Puree pouch'));
+      const revision = service.snapshot().revision;
+
+      sorter.start();
+      await sorter.idle();
+
+      // Nothing on the list matches, so the answer is checked like a new type, and fails.
+      expect(categoryOf(service, 1)).toBe('');
+      expect(service.snapshot().revision).toBe(revision);
+      expect((log.mock.calls as Array<[string]>).join('\n')).toContain('unusable answer');
+
+      await vi.advanceTimersByTimeAsync(MINUTE);
+      await sorter.idle();
+      expect(categoryOf(service, 1)).toBe('Soups');
+      sorter.stop();
+    });
   });
 
   it('a new add is sorted without anyone calling the sorter', async () => {
@@ -299,9 +355,116 @@ describe('ProductSorter', () => {
     sorter.stop();
   });
 
+  describe('when it pauses, the log says why', () => {
+    it("the log line carries the error's reason, and the sorter pauses", async () => {
+      const classifier = new FakeClassifier(() => {
+        throw new ClassifierUnavailableError('Claude refused', '404 NotFoundError');
+      });
+      const log = vi.fn();
+      const { service, sorter } = await setup(classifier, new MemoryStore(), log);
+      await service.execute(addProduct(1, 'Tomato soup'));
+
+      sorter.start();
+      await sorter.idle();
+
+      expect(sorter.status().state).toBe('paused');
+      const lines = (log.mock.calls as Array<[string]>).map(([line]) => line);
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toContain('paused');
+      expect(lines[0]).toContain('404 NotFoundError');
+      expect(lines[0]).toContain(prd(1));
+      sorter.stop();
+    });
+
+    it("never logs the error's message, only its reason", async () => {
+      const classifier = new FakeClassifier(() => {
+        throw new ClassifierUnavailableError(`failed with ${FAKE_KEY}`, '401 AuthenticationError');
+      });
+      const log = vi.fn();
+      const { service, sorter } = await setup(classifier, new MemoryStore(), log);
+      await service.execute(addProduct(1, 'Tomato soup'));
+
+      sorter.start();
+      await sorter.idle();
+
+      const text = (log.mock.calls as Array<[string]>).map(([line]) => line).join('\n');
+      expect(text).toContain('401 AuthenticationError');
+      expect(text).not.toContain(FAKE_KEY);
+      sorter.stop();
+    });
+
+    it.each([
+      [401, '401 AuthenticationError'],
+      [404, '404 NotFoundError'],
+      [529, '529 OverloadedError'],
+    ])(
+      'with the real classifier, an SDK error %i is logged as its status and class and never the key in its message',
+      async (status, expected) => {
+        // The SDK's own text can echo the request, so this one holds the fake key.
+        const error = Anthropic.APIError.generate(
+          status,
+          { type: 'error' },
+          `request failed for x-api-key ${FAKE_KEY}`,
+          new Headers(),
+        );
+        const client = {
+          messages: { parse: vi.fn(() => Promise.reject(error)) },
+        } as unknown as Pick<Anthropic, 'messages'>;
+        const classifier = createClaudeClassifier({ client, model: 'claude-opus-5-5' });
+        const log = vi.fn();
+        const { service, sorter } = await setup(classifier, new MemoryStore(), log);
+        await service.execute(addProduct(1, 'Tomato soup'));
+
+        sorter.start();
+        await sorter.idle();
+
+        expect(sorter.status().state).toBe('paused');
+        const text = (log.mock.calls as Array<[string]>).map(([line]) => line).join('\n');
+        expect(text).toContain(expected);
+        expect(text).not.toContain(FAKE_KEY);
+        expect(text).not.toContain('request failed');
+        sorter.stop();
+      },
+    );
+
+    it('with the real classifier, a 400 counts a try for the product instead of pausing', async () => {
+      const error = Anthropic.APIError.generate(
+        400,
+        { type: 'error' },
+        `bad request ${FAKE_KEY}`,
+        new Headers(),
+      );
+      const client = {
+        messages: { parse: vi.fn(() => Promise.reject(error)) },
+      } as unknown as Pick<Anthropic, 'messages'>;
+      const classifier = createClaudeClassifier({ client, model: 'claude-opus-5-5' });
+      const log = vi.fn();
+      const { service, sorter } = await setup(classifier, new MemoryStore(), log);
+      // The first product always fails; the second would sort if the sorter reached it.
+      await service.execute(addProduct(1, 'Tomato soup'));
+
+      sorter.start();
+      await sorter.idle();
+
+      expect(sorter.status().state).toBe('working');
+      const text = (log.mock.calls as Array<[string]>).map(([line]) => line).join('\n');
+      expect(text).toContain('try 1 of 5 failed');
+      expect(text).not.toContain(FAKE_KEY);
+
+      // Five tries, then it gives up, so one product cannot stall the sorter for ever.
+      for (const wait of [1, 5, 15, 60]) {
+        await vi.advanceTimersByTimeAsync(wait * MINUTE);
+        await sorter.idle();
+      }
+      expect(sorter.status().gaveUp).toEqual([prd(1)]);
+      expect(client.messages.parse).toHaveBeenCalledTimes(5);
+      sorter.stop();
+    });
+  });
+
   it('ClassifierUnavailableError pauses the sorter without using up a try, and it tries once more after 15 minutes', async () => {
     const classifier = new FakeClassifier((n) => {
-      if (n <= 6) throw new ClassifierUnavailableError('no key');
+      if (n <= 6) throw new ClassifierUnavailableError('no key', 'CredentialsError');
       return 'Soups';
     });
     const { service, sorter } = await setup(classifier);

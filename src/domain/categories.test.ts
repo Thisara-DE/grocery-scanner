@@ -3,6 +3,7 @@ import {
   STARTING_CATEGORIES,
   canonicalCategory,
   categoryKey,
+  findKnownCategory,
   isUsableCategory,
   knownCategories,
 } from './categories';
@@ -29,6 +30,18 @@ describe('STARTING_CATEGORIES', () => {
 describe('categoryKey', () => {
   it('lower-cases, trims and collapses inner spaces', () => {
     expect(categoryKey('  Frozen   MEALS ')).toBe('frozen meals');
+  });
+});
+
+describe('findKnownCategory', () => {
+  it('gives the known spelling for a text with the same key', () => {
+    expect(findKnownCategory('  soups ', STARTING_CATEGORIES)).toBe('Soups');
+    expect(findKnownCategory('FROZEN   meals', ['Frozen meals'])).toBe('Frozen meals');
+  });
+
+  it('is undefined for a new type, and for an empty text', () => {
+    expect(findKnownCategory('Frozen meals', STARTING_CATEGORIES)).toBeUndefined();
+    expect(findKnownCategory('  ', ['', 'Soups'])).toBeUndefined();
   });
 });
 

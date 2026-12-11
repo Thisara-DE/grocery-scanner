@@ -1,11 +1,13 @@
 // Asks Claude which pantry type a product belongs to. The product text is untrusted, so the call
-// has no tools, the answer is one short string in a fixed shape, and the sorter still checks it
-// with isUsableCategory before saving. Claude's reply never decides anything on its own.
+// has no tools, the answer is one short string in a fixed shape, and a new type must pass
+// isUsableCategory (here and again in the sorter) before it is saved. An answer that is one of the
+// household's own types is accepted as it is: that text is theirs, not Claude's. Claude's reply
+// never decides anything on its own.
 
 import Anthropic from '@anthropic-ai/sdk';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import { z } from 'zod';
-import { isUsableCategory } from '../domain/categories';
+import { findKnownCategory, isUsableCategory } from '../domain/categories';
 import {
   ClassifierFailedError,
   ClassifierUnavailableError,
@@ -24,6 +26,17 @@ export const SYSTEM_PROMPT = [
 ].join('\n');
 
 const AnswerSchema = z.object({ type: z.string() });
+
+// The API's "this request is wrong" answers: 400 (bad request), 413 (too large) and 422 (cannot be
+// processed). Product text can cause these, so they are held against the product. A 404 is not
+// here: it means the model name is wrong, which is the same for every product.
+const PRODUCT_SPECIFIC_STATUSES: ReadonlySet<number> = new Set([400, 413, 422]);
+
+/** The status and class name, or the class name alone when there is no status (no network, a timeout). */
+function safeReason(error: InstanceType<typeof Anthropic.APIError>): string {
+  const name = error.constructor.name;
+  return error.status === undefined ? name : `${error.status} ${name}`;
+}
 
 // The most one call may take. It is set here, on the call, so it is the same for every client and
 // a test can check it.
@@ -55,18 +68,26 @@ export function createClaudeClassifier(deps: {
           { timeout: CALL_TIMEOUT_MS, maxRetries: 0 },
         );
       } catch (error) {
-        // Only the status and the class name go in a message: the SDK's own text can echo request
-        // details or the model's raw output.
+        // Only the status and the class name go in a message or a reason: the SDK's own text can
+        // echo request details or the model's raw output.
         if (error instanceof Anthropic.APIError) {
+          const reason = safeReason(error);
+          if (error.status !== undefined && PRODUCT_SPECIFIC_STATUSES.has(error.status)) {
+            // The API said this request is wrong (bad body, too large). Another product's text may
+            // be fine, so it counts as a try for this product and does not pause the sorter.
+            throw new ClassifierFailedError(`Claude rejected this product (${reason})`);
+          }
+          // Everything else (key, access, model name, limits, outage, no network) is the same for
+          // every product, so the sorter pauses. A wrong model name is a 404 and is one of these.
           throw new ClassifierUnavailableError(
-            `Claude refused or could not be reached (${error.status ?? 'no status'} ${error.constructor.name})`,
+            `Claude refused or could not be reached (${reason})`,
+            reason,
           );
         }
         if (error instanceof Anthropic.CredentialsError) {
           // No sign-in or key to use, so no product can be sorted.
-          throw new ClassifierUnavailableError(
-            `Claude has no credentials (${error.constructor.name})`,
-          );
+          const reason = error.constructor.name;
+          throw new ClassifierUnavailableError(`Claude has no credentials (${reason})`, reason);
         }
         if (error instanceof Anthropic.AnthropicError) {
           // parse() throws this when the model's text is not the JSON we asked for (a refusal in
@@ -88,6 +109,10 @@ export function createClaudeClassifier(deps: {
         throw new ClassifierFailedError('Claude gave no answer in the expected shape');
       }
       const answer = reply.parsed_output.type;
+      // A type the household already has comes back in their spelling, whatever its characters or
+      // length (a person may save up to 60 of anything). Only a new type must look like a label.
+      const knownSpelling = findKnownCategory(answer, known);
+      if (knownSpelling !== undefined) return knownSpelling;
       if (!isUsableCategory(answer)) {
         throw new ClassifierFailedError('Claude gave an answer that is not a usable type');
       }

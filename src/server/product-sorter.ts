@@ -3,7 +3,12 @@
 // a save does not wait for it, a failure here only means a product stays unsorted, and it
 // never replaces a type a person chose.
 
-import { canonicalCategory, isUsableCategory, knownCategories } from '../domain/categories';
+import {
+  canonicalCategory,
+  findKnownCategory,
+  isUsableCategory,
+  knownCategories,
+} from '../domain/categories';
 import { RuleError } from '../domain/apply';
 import type { Command } from '../domain/commands';
 import type { ProductRecord } from '../domain/records';
@@ -22,7 +27,10 @@ export interface ProductClassifier {
   classify(product: ProductForSorting, known: readonly string[]): Promise<string>;
 }
 
-/** The classifier could not sort this one product (an unusable answer, a refusal, no answer in the expected shape). */
+/**
+ * The classifier could not sort this one product (an unusable answer, a refusal, no answer in the
+ * expected shape, a request the API says is wrong). It counts as a try for that product.
+ */
 export class ClassifierFailedError extends Error {
   constructor(message: string, options?: ErrorOptions) {
     super(message, options);
@@ -30,9 +38,20 @@ export class ClassifierFailedError extends Error {
   }
 }
 
-/** The classifier cannot sort any product right now (no key, no network, rejected key). */
+/**
+ * The classifier cannot sort any product right now (no key, no network, rejected key, a wrong
+ * model name, a rate limit, an outage).
+ *
+ * `reason` is the one part the sorter may log: the status and class name of the failure (for
+ * example "401 AuthenticationError"), or the class name alone when there is no status. It never
+ * holds text from the SDK or the model, so it cannot hold the key. The message is not logged.
+ */
 export class ClassifierUnavailableError extends Error {
-  constructor(message: string, options?: ErrorOptions) {
+  constructor(
+    message: string,
+    readonly reason: string,
+    options?: ErrorOptions,
+  ) {
     super(message, options);
     this.name = 'ClassifierUnavailableError';
   }
@@ -207,7 +226,10 @@ export class ProductSorter {
         // Not this product's fault, so it keeps all its tries.
         this.paused = true;
         this.pausedAt = this.deps.now();
-        this.deps.log(`sorter: paused, the classifier is unavailable (product ${id})`);
+        // Only the typed reason is logged, never the error's message.
+        this.deps.log(
+          `sorter: paused, the classifier is unavailable: ${error.reason} (product ${id})`,
+        );
       } else {
         this.failedTry(
           id,
@@ -222,7 +244,11 @@ export class ProductSorter {
     // Stopped while waiting: leave the pantry alone.
     if (!this.started) return;
 
-    if (!isUsableCategory(answer)) {
+    // One of the household's own types is accepted as it is, whatever its characters or length
+    // (a person may save up to 60 of anything); the classifier was offered exactly these. A new
+    // type must pass isUsableCategory, which is what keeps injected text out of the pantry.
+    const knownSpelling = findKnownCategory(answer, known);
+    if (knownSpelling === undefined && !isUsableCategory(answer)) {
       this.failedTry(id, 'unusable answer');
       return;
     }
@@ -238,7 +264,7 @@ export class ProductSorter {
         operationId: this.deps.newOperationId(),
         productId: id,
         // The household's own spelling when there is one ("soups" is saved as "Soups").
-        category: canonicalCategory(answer, knownCategories(fresh.products)),
+        category: knownSpelling ?? canonicalCategory(answer, knownCategories(fresh.products)),
         source: 'derived_estimate',
       });
       this.forget(id);

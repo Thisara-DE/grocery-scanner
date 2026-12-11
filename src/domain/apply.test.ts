@@ -1,7 +1,8 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { RuleError, applyCommand, replay, type RuleCode } from './apply';
 import type { Command } from './commands';
-import { emptyState, type PantryState } from './records';
+import { emptyState, type OperationRecord, type PantryState } from './records';
 import {
   CHICKPEAS_BARCODE,
   NOW,
@@ -1042,6 +1043,43 @@ describe('replay', () => {
     });
 
     expect(replay(state.operations)).toEqual(state);
+  });
+
+  // A journal written before product types existed (main at d794988): its commands have no
+  // ingredientsText, no set_category or clear_category, and no category_source. The file is the
+  // output of that older code, so it is the shape a live journal on disk really has.
+  it('replays a journal written before product types, leaving every product unsorted', () => {
+    const journal = JSON.parse(
+      readFileSync(new URL('./fixtures/pre-branch-journal.json', import.meta.url), 'utf8'),
+    ) as OperationRecord[];
+    expect(journal.map((operation) => operation.action)).toEqual(['add', 'use', 'recount']);
+    for (const operation of journal) {
+      expect(operation.payload_json).not.toContain('ingredientsText');
+      expect(operation.payload_json).not.toContain('category');
+    }
+
+    const state = replay(journal);
+
+    expect(state.products).toHaveLength(1);
+    expect(state.products[0]).toMatchObject({
+      name: 'Chickpeas',
+      brand: 'Acme',
+      category: '',
+      category_source: '',
+      ingredients_text: '',
+    });
+    // The use and the recount still do their work: 3 bought, 1 used, then 1 counted on the shelf.
+    expect(state.stock).toHaveLength(1);
+    expect(state.stock[0]).toMatchObject({
+      package_count: 1,
+      last_counted_at: '2026-11-20T09:15:00.000Z',
+    });
+    expect(state.movements.map((movement) => movement.action)).toEqual([
+      'add_purchase',
+      'use',
+      'recount',
+    ]);
+    expect(state.operations).toEqual(journal);
   });
 
   it('returns an empty state for an empty journal', () => {
