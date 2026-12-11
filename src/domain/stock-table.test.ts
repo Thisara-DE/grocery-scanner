@@ -45,7 +45,7 @@ describe('buildStockTable', () => {
     expect(row?.quantity).toBe(5);
     expect(row?.entries).toHaveLength(2);
     expect(row?.dateRow.stock_id).toBe(stk(2)); // the June entry
-    expect(row?.key).toBe(`${prd(1)}|pantry`);
+    expect(row?.key).toBe(`${prd(1)}|kitchen pantry`);
   });
 
   it('the same product in two places is two rows', () => {
@@ -67,7 +67,14 @@ describe('buildStockTable', () => {
     expect(table).toHaveLength(1);
     expect(table[0]?.quantity).toBe(5);
     expect(table[0]?.place).toBe('Basement');
-    expect(placesIn(table)).toEqual(['Basement']);
+    expect(placesIn(table)).toEqual(['Kitchen Pantry', 'Kitchen Cupboard', 'Basement']);
+  });
+
+  it('shows a house place in the house spelling, however the entry spelled it', () => {
+    const table = tableFor(addCommand(1, { location: 'kitchen  PANTRY' }));
+
+    expect(table[0]?.place).toBe('Kitchen Pantry');
+    expect(table[0]?.entries[0]?.location).toBe('kitchen  PANTRY'); // the entry is unchanged
   });
 
   it('a row with no eating deadline describes itself with a dated entry before an undated one', () => {
@@ -149,10 +156,16 @@ function sampleTable(): StockTableRow[] {
 }
 
 describe('placesIn and typesIn', () => {
-  it('list each place and type once, A to Z, with "not sorted" last', () => {
+  it('list the house places first in house order, then other places A to Z; types A to Z with "not sorted" last', () => {
     const table = sampleTable();
 
-    expect(placesIn(table)).toEqual(['Attic', 'Basement', 'Pantry']);
+    expect(placesIn(table)).toEqual([
+      'Kitchen Pantry',
+      'Kitchen Cupboard',
+      'Basement',
+      'Attic',
+      'Pantry',
+    ]);
     expect(typesIn(table)).toEqual(['Baking', 'Drinks', 'Snacks', '']);
   });
 
@@ -174,6 +187,12 @@ describe('placesIn and typesIn', () => {
     );
 
     expect(typesIn(table)).toEqual(['Soups']);
+  });
+});
+
+describe('placesIn', () => {
+  it('lists the house places even when the table is empty', () => {
+    expect(placesIn([])).toEqual(['Kitchen Pantry', 'Kitchen Cupboard', 'Basement']);
   });
 });
 

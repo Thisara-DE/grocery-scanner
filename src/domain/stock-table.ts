@@ -2,6 +2,7 @@
 // Pure, like view.ts: no clock, no I/O, and inputs are never changed.
 
 import { NOT_SORTED, categoryKey } from './categories';
+import { PLACES, placeFor } from './places';
 import type { PantryRow } from './view';
 
 export interface StockTableRow {
@@ -10,7 +11,7 @@ export interface StockTableRow {
   name: string;
   brand: string;
   size_label: string;
-  place: string; // the first spelling met
+  place: string; // the house spelling for a house place, else the first spelling met
   category: string; // '' = not sorted
   quantity: number; // sum over entries
   /** The entry to describe the date with: the earliest deadline; else one with a date; else the first. */
@@ -72,7 +73,7 @@ export function buildStockTable(rows: readonly PantryRow[]): StockTableRow[] {
       name: first.name,
       brand: first.brand,
       size_label: first.size_label,
-      place: first.location,
+      place: placeFor(first.location) ?? first.location,
       category: first.category,
       quantity: entries.reduce((sum, entry) => sum + entry.quantity, 0),
       dateRow: pickDateRow(first, entries),
@@ -92,9 +93,13 @@ function distinctSpellings(values: readonly string[]): string[] {
   return [...byKey.values()].sort(compareText);
 }
 
-/** The places in the table for the filter buttons, A to Z. */
+/**
+ * The places for the filter buttons: the house places always, in house order, then any other
+ * place an older entry still holds, A to Z.
+ */
 export function placesIn(table: readonly StockTableRow[]): string[] {
-  return distinctSpellings(table.map((row) => row.place));
+  const others = table.map((row) => row.place).filter((place) => placeFor(place) === null);
+  return [...PLACES, ...distinctSpellings(others)];
 }
 
 /** The types in the table for the filter buttons, A to Z, with "not sorted" ('') last when present. */

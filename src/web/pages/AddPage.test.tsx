@@ -118,7 +118,8 @@ async function fillMinimum(user: ReturnType<typeof userEvent.setup>, raw = CHICK
   await scan(user, raw);
   await user.type(await screen.findByLabelText('Name'), 'Chickpeas');
   const location = screen.getByLabelText('Location');
-  if ((location as HTMLInputElement).value === '') await user.type(location, 'Pantry');
+  if ((location as HTMLSelectElement).value === '')
+    await user.selectOptions(location, 'Kitchen Pantry');
   await user.click(screen.getByLabelText('No readable date'));
 }
 
@@ -131,13 +132,20 @@ describe('AddPage: the page', () => {
     expect(barcodeInput()).toHaveFocus();
   });
 
-  it('suggests the locations that already hold stock', async () => {
+  it('offers only the three house places, starting on "Choose a place…"', async () => {
     renderPage();
+    // The pantry holds stock in other places; they are not offered.
     await screen.findByText('Revision 2');
 
-    const list = document.getElementById(screen.getByLabelText('Location').getAttribute('list')!);
-    const values = [...(list?.querySelectorAll('option') ?? [])].map((option) => option.value);
-    expect(values).toEqual(['Garage shelf', 'Pantry']);
+    const location = screen.getByRole('combobox', { name: 'Location' });
+    const options = within(location).getAllByRole('option');
+    expect(options.map((option) => option.textContent)).toEqual([
+      'Choose a place…',
+      'Kitchen Pantry',
+      'Kitchen Cupboard',
+      'Basement',
+    ]);
+    expect(location).toHaveValue('');
   });
 });
 
@@ -161,7 +169,8 @@ describe('AddPage: scanning', () => {
     await fillMinimum(user);
 
     await user.type(screen.getByLabelText('Name'), '{Enter}');
-    await user.type(screen.getByLabelText('Location'), '{Enter}');
+    await user.click(screen.getByLabelText('Location'));
+    await user.keyboard('{Enter}');
     await user.type(screen.getByLabelText('Quantity'), '{Enter}');
     await user.type(screen.getByLabelText('Lot'), '{Enter}');
     await user.type(screen.getByLabelText('Purchase date'), '{Enter}');
@@ -211,7 +220,7 @@ describe('AddPage: scanning', () => {
     expect(screen.queryByLabelText('Name')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Brand')).not.toBeInTheDocument();
 
-    await user.type(screen.getByLabelText('Location'), 'Pantry');
+    await user.selectOptions(screen.getByLabelText('Location'), 'Kitchen Pantry');
     await user.click(screen.getByLabelText('No readable date'));
     await user.click(confirmButton());
 
@@ -232,7 +241,7 @@ describe('AddPage: scanning', () => {
     expect(screen.getByLabelText('Unit')).toHaveValue('g');
     expect(screen.getByText('From Open Food Facts. Check against the label.')).toBeInTheDocument();
 
-    await user.type(screen.getByLabelText('Location'), 'Pantry');
+    await user.selectOptions(screen.getByLabelText('Location'), 'Kitchen Pantry');
     await user.click(screen.getByLabelText('No readable date'));
     await user.click(confirmButton());
 
@@ -263,7 +272,7 @@ describe('AddPage: scanning', () => {
     expect(screen.getByText(reason)).toBeInTheDocument();
 
     await user.type(screen.getByLabelText('Name'), 'Chickpeas');
-    await user.type(screen.getByLabelText('Location'), 'Pantry');
+    await user.selectOptions(screen.getByLabelText('Location'), 'Kitchen Pantry');
     await user.click(screen.getByLabelText('No readable date'));
     await user.click(confirmButton());
 
@@ -298,7 +307,7 @@ describe('AddPage: scanning', () => {
     expect(screen.queryByText('Check the lot against the label')).not.toBeInTheDocument();
 
     await user.type(screen.getByLabelText('Name'), 'Chickpeas');
-    await user.type(screen.getByLabelText('Location'), 'Pantry');
+    await user.selectOptions(screen.getByLabelText('Location'), 'Kitchen Pantry');
     await user.click(confirmButton());
 
     expect(postedAdd(0)).toMatchObject({
@@ -327,7 +336,7 @@ describe('AddPage: scanning', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Remove date 1' }));
     await user.type(screen.getByLabelText('Name'), 'Chickpeas');
-    await user.type(screen.getByLabelText('Location'), 'Pantry');
+    await user.selectOptions(screen.getByLabelText('Location'), 'Kitchen Pantry');
     await user.click(confirmButton());
 
     expect(screen.getByText('Add a printed date or tick No readable date')).toBeInTheDocument();
@@ -435,15 +444,27 @@ describe('AddPage: checking before saving', () => {
     expect(postOperation).not.toHaveBeenCalled();
   });
 
-  it('requires a location', async () => {
+  it('requires a place to be chosen', async () => {
     const user = renderPage();
     await fillMinimum(user);
-    await user.clear(screen.getByLabelText('Location'));
+    await user.selectOptions(screen.getByLabelText('Location'), '');
 
     await user.click(confirmButton());
 
-    expect(screen.getByText('Location is required')).toBeInTheDocument();
+    expect(screen.getByText('Choose a place')).toBeInTheDocument();
+    expect(screen.getByLabelText('Location')).toHaveAttribute('aria-invalid', 'true');
     expect(postOperation).not.toHaveBeenCalled();
+  });
+
+  it('sends the chosen place as it is named', async () => {
+    const user = renderPage();
+    await fillMinimum(user);
+    await user.selectOptions(screen.getByLabelText('Location'), 'Kitchen Cupboard');
+
+    await user.click(confirmButton());
+
+    await vi.waitFor(() => expect(postOperation).toHaveBeenCalledTimes(1));
+    expect(postedAdd(0).location).toBe('Kitchen Cupboard');
   });
 
   it('shows a calendar problem under the date row it belongs to', async () => {
@@ -568,7 +589,7 @@ describe('AddPage: saving', () => {
     lookupBarcode.mockResolvedValueOnce(lookupOf(CHICKPEAS_BARCODE));
     await scan(user, CHICKPEAS_BARCODE);
     await user.type(await screen.findByLabelText('Name'), 'Chickpeas');
-    await user.type(screen.getByLabelText('Location'), 'Garage shelf');
+    await user.selectOptions(screen.getByLabelText('Location'), 'Basement');
     await user.click(screen.getByRole('radio', { name: 'Initial pantry count' }));
     await user.clear(screen.getByLabelText('Quantity'));
     await user.type(screen.getByLabelText('Quantity'), '3');
@@ -584,7 +605,7 @@ describe('AddPage: saving', () => {
     expect(screen.getByRole('button', { name: 'Undo' })).toBeEnabled();
     expect(screen.getByText(`Revision ${afterSave.revision}`)).toBeInTheDocument();
     expect(screen.queryByLabelText('Name')).not.toBeInTheDocument();
-    expect(screen.getByLabelText('Location')).toHaveValue('Garage shelf');
+    expect(screen.getByLabelText('Location')).toHaveValue('Basement');
     expect(screen.getByRole('radio', { name: 'Initial pantry count' })).toBeChecked();
     expect(barcodeInput()).toHaveFocus();
   });
@@ -699,7 +720,7 @@ describe('AddPage: clear item', () => {
     await user.click(screen.getByRole('button', { name: 'Clear item' }));
 
     expect(screen.queryByLabelText('Name')).not.toBeInTheDocument();
-    expect(screen.getByLabelText('Location')).toHaveValue('Pantry');
+    expect(screen.getByLabelText('Location')).toHaveValue('Kitchen Pantry');
     expect(screen.getByRole('radio', { name: 'Initial pantry count' })).toBeChecked();
     expect(barcodeInput()).toHaveFocus();
 
@@ -721,7 +742,7 @@ describe('AddPage: an item without a barcode', () => {
 
     await startManual(user);
     await user.type(await screen.findByLabelText('Name'), 'Loose carrots');
-    await user.type(screen.getByLabelText('Location'), 'Fridge');
+    await user.selectOptions(screen.getByLabelText('Location'), 'Kitchen Cupboard');
     await user.click(screen.getByLabelText('No readable date'));
     await user.click(confirmButton());
 
@@ -750,7 +771,7 @@ describe('AddPage: an item without a barcode', () => {
     const user = renderPage();
     await startManual(user);
     await user.type(await screen.findByLabelText('Name'), 'Oat milk');
-    await user.type(screen.getByLabelText('Location'), 'Pantry');
+    await user.selectOptions(screen.getByLabelText('Location'), 'Kitchen Pantry');
     await user.click(screen.getByLabelText('No readable date'));
 
     await scan(user, CHICKPEAS_BARCODE);
@@ -783,7 +804,7 @@ describe('AddPage: an item without a barcode', () => {
 
     await startManual(user);
     await user.type(await screen.findByLabelText('Name'), 'Loose carrots');
-    await user.type(screen.getByLabelText('Location'), 'Fridge');
+    await user.selectOptions(screen.getByLabelText('Location'), 'Kitchen Cupboard');
     await user.click(screen.getByLabelText('No readable date'));
     await user.click(confirmButton());
 
@@ -883,6 +904,48 @@ describe('AddPage: No readable date', () => {
     await user.click(confirmButton());
     expect(screen.getByText('Add a printed date or tick No readable date')).toBeInTheDocument();
     expect(postOperation).not.toHaveBeenCalled();
+  });
+});
+
+describe('AddPage: a scanner right after choosing a place', () => {
+  // Choosing a place by mouse or tap leaves focus on the Location dropdown, and the place stays
+  // for item after item, so the next scan often arrives there. It must reach the barcode field.
+  it('looks up a scan typed while the Location dropdown has focus', async () => {
+    lookupBarcode.mockResolvedValueOnce(lookupOf(CHICKPEAS_BARCODE));
+    const user = renderPage();
+    const location = screen.getByLabelText('Location');
+    await user.selectOptions(location, 'Kitchen Pantry');
+    location.focus();
+
+    await user.keyboard(`${CHICKPEAS_BARCODE}{Enter}`);
+
+    expect(lookupBarcode).toHaveBeenCalledWith(CHICKPEAS_BARCODE);
+    expect(await screen.findByLabelText('Name')).toBeInTheDocument();
+    expect(barcodeInput()).toHaveFocus();
+  });
+
+  it('does not let a scan that starts with a letter change the chosen place', async () => {
+    lookupBarcode.mockResolvedValueOnce(lookupOf('Basement-shelf-code'));
+    const user = renderPage();
+    const location = screen.getByLabelText('Location');
+    await user.selectOptions(location, 'Kitchen Cupboard');
+    location.focus();
+
+    await user.keyboard('Basement-shelf-code{Enter}');
+
+    expect(lookupBarcode).toHaveBeenCalledWith('Basement-shelf-code');
+    expect(await screen.findByLabelText('Name')).toBeInTheDocument();
+    expect(location).toHaveValue('Kitchen Cupboard');
+  });
+
+  it('still lets a keyboard user change the place with the arrow keys', async () => {
+    const user = renderPage();
+    const location = screen.getByLabelText('Location');
+    location.focus();
+
+    await user.keyboard('{ArrowDown}');
+
+    expect(location).toHaveFocus();
   });
 });
 
