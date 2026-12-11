@@ -41,6 +41,11 @@ export default defineConfig({
         // the server, which redirects to Google, instead of answering with the cached page.
         // There is no runtime caching either, so an API response is never stored.
         navigateFallbackDenylist: [/^\/api\//, /^\/auth\//],
+        // The PDF reader (pdf.js and its worker, over 1.5 MB together) is only wanted when someone
+        // uploads a weekly ad, on a phone or computer with a connection. Leaving it out keeps it
+        // from being downloaded with every install and update of the app. Its names are the
+        // chunk's (src/web/bogo/pdfReader.ts) and the worker file's, whatever hash follows.
+        globIgnores: ['**/pdfReader-*.js', '**/pdf.worker.min-*.mjs'],
       },
     }),
   ],

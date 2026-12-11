@@ -28,6 +28,10 @@ export default defineConfig({
   // A test that fails once must show up as a failure: a retry would add its groceries a second
   // time and hide what went wrong.
   retries: 0,
+  // One browser per server at a time. With the default number of workers, four browsers start at
+  // once against two servers that have only just been built, and first page loads were seen to
+  // stall for 20 to 35 seconds. Two keeps both servers busy without that.
+  workers: 2,
   reporter: [['list']],
   globalTeardown: './e2e/global-teardown.ts',
 
