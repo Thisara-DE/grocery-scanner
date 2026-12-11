@@ -95,7 +95,7 @@ test.describe.serial('the Publix BOGO tab', () => {
     await expect(page.getByText('Deli (1)')).toBeVisible();
     await expect(page.getByText('Snacks (1)')).toBeVisible();
     await expect(page.getByText('Pasta and grains (1)')).toBeVisible();
-    await expect(page.getByText('Garden Hummus')).toHaveCount(1);
+    await expect(page.getByText('Garden Hummus', { exact: true })).toHaveCount(1);
     await expect(page.getByText('Harbor Potato Chips')).toBeVisible();
     await expect(page.getByText('Mill Road Spaghetti')).toBeVisible();
   });
