@@ -16,6 +16,8 @@ function stubServer(
   const fetchMock = vi.fn((url: RequestInfo | URL) => {
     if (String(url) === '/api/health') return health();
     if (String(url) === '/api/session') return Promise.resolve(jsonResponse(SESSION));
+    if (String(url) === '/api/bogo')
+      return Promise.resolve(jsonResponse({ uploads: 'on', ad: null }));
     return Promise.resolve(jsonResponse(snapshotFrom([])));
   });
   vi.stubGlobal('fetch', fetchMock);
@@ -45,12 +47,12 @@ describe('App routes', () => {
 
   it.each([
     ['/recipes', 'Recipes are not built yet.'],
-    ['/bogo', 'Publix BOGO is not built yet.'],
+    ['/bogo', 'No weekly ad yet.'],
   ])("shows the pantry tabs, with this tab's own page, at %s", async (path, copy) => {
     renderAt(path);
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Pantry' })).toBeInTheDocument();
-    expect(await screen.findByText(copy)).toBeInTheDocument();
+    expect(await screen.findByText(copy, { exact: false })).toBeInTheDocument();
     expect(screen.getByRole('navigation', { name: 'Pantry sections' })).toBeInTheDocument();
   });
 

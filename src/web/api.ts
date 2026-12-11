@@ -5,6 +5,8 @@
 // ends up in the browser.
 
 import type { Command } from '../domain/commands';
+import type { BogoState } from '../server/bogo-routes';
+import type { ReadingSummary } from '../server/bogo-readings';
 import type { LookupResult } from '../server/lookup';
 import type { ExecuteResult, PantrySnapshot } from '../server/service';
 
@@ -148,4 +150,46 @@ export function postOperation(command: Command): Promise<ExecuteResult> {
 
 export function lookupBarcode(raw: string): Promise<LookupResult> {
   return postJson<LookupResult>('/api/lookup', { raw });
+}
+
+// --- The Publix BOGO tab ------------------------------------------------------------------------
+
+export function getBogo(): Promise<BogoState> {
+  return request<BogoState>('/api/bogo');
+}
+
+/**
+ * Starts reading an ad. It sends no body and no Content-Type on purpose: the server refuses a
+ * JSON content type with an empty body, so this must not go through postJson.
+ */
+export function startBogoReading(): Promise<ReadingSummary> {
+  return request<ReadingSummary>('/api/bogo/readings', { method: 'POST' });
+}
+
+/** One page of the ad as a JPEG. The picture itself is the body, not JSON. */
+export function sendBogoPage(readingId: string, page: number, jpeg: Blob): Promise<ReadingSummary> {
+  return request<ReadingSummary>(
+    `/api/bogo/readings/${encodeURIComponent(readingId)}/pages/${page}`,
+    { method: 'PUT', headers: { 'Content-Type': 'image/jpeg' }, body: jpeg },
+  );
+}
+
+/** Saves the pages read as the ad. The answer is the tab's new state. */
+export function finishBogoReading(
+  readingId: string,
+  details: { validFrom: string; validTo: string; storeName: string },
+): Promise<BogoState> {
+  return postJson<BogoState>(`/api/bogo/readings/${encodeURIComponent(readingId)}/finish`, details);
+}
+
+/** Marks an item To buy or bought. `adId` is the ad the person was looking at (see ad_replaced). */
+export function changeBogoItem(
+  itemId: string,
+  body: { adId: string; toBuy?: boolean; bought?: boolean },
+): Promise<BogoState> {
+  return postJson<BogoState>(`/api/bogo/items/${encodeURIComponent(itemId)}`, body);
+}
+
+export function removeBogoItem(itemId: string, adId: string): Promise<BogoState> {
+  return postJson<BogoState>(`/api/bogo/items/${encodeURIComponent(itemId)}/remove`, { adId });
 }

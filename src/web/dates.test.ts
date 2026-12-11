@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DATE_KIND_VALUES } from '../domain/gs1';
-import { describeDate, formatDate, kindLabel } from './dates';
+import { describeDate, formatAdDay, formatDate, kindLabel } from './dates';
 
 describe('kindLabel', () => {
   it.each([
@@ -34,5 +34,16 @@ describe('formatDate and describeDate', () => {
 
   it('joins the kind and the date', () => {
     expect(describeDate('best_before', '2027-06', 'month')).toBe('Best before Jun 2027');
+  });
+});
+
+describe('formatAdDay', () => {
+  it('writes the month first, then the day', () => {
+    expect(formatAdDay('2026-12-09')).toBe('Dec 9');
+    expect(formatAdDay('2027-01-31')).toBe('Jan 31');
+  });
+
+  it('shows text that is not a date as it is', () => {
+    expect(formatAdDay('soon')).toBe('soon');
   });
 });

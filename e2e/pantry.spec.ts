@@ -193,7 +193,9 @@ test('the stock survives a reload', async ({ page }) => {
   await expect(entries.getByRole('listitem')).toHaveCount(2);
 });
 
-test('the three tabs are there and Recipes says it is not built yet', async ({ page }) => {
+test('the three tabs are there, Recipes says it is not built yet, and Publix BOGO says there is no ad', async ({
+  page,
+}) => {
   await page.goto('/');
 
   const tabs = page.getByRole('navigation', { name: 'Pantry sections' });
@@ -210,7 +212,12 @@ test('the three tabs are there and Recipes says it is not built yet', async ({ p
 
   await tabs.getByRole('link', { name: 'Publix BOGO' }).click();
   await expect(page).toHaveURL(/\/bogo$/);
-  await expect(page.getByText('Publix BOGO is not built yet.')).toBeVisible();
+  // The e2e server runs with BOGO_READER=canned, so uploads are on and no ad is saved yet.
+  await expect(
+    page.getByText(
+      "No weekly ad yet. Upload this week's Publix ad as a PDF or as photos, and its buy-one-get-one-free deals will be listed here.",
+    ),
+  ).toBeVisible();
 });
 
 test('choosing a place narrows the table and survives a visit to a stock page and Back to the pantry', async ({

@@ -19,6 +19,22 @@ const API_CODES = [
   'unexpected_response',
 ];
 
+// What the BOGO routes send, and what the browser itself raises while preparing an upload.
+const BOGO_CODES = [
+  'bogo_off',
+  'reading_gone',
+  'too_many_pages',
+  'page_tries_used',
+  'page_failed',
+  'claude_unavailable',
+  'no_items',
+  'invalid_dates',
+  'ad_replaced',
+  'unknown_item',
+  'unsupported_file',
+  'unreadable_file',
+];
+
 const RULE_CODES = [
   'unknown_product',
   'unknown_stock',
@@ -31,7 +47,7 @@ const RULE_CODES = [
 ];
 
 describe('messageFor', () => {
-  it.each([...API_CODES, ...RULE_CODES])('has its own sentence for %s', (code) => {
+  it.each([...API_CODES, ...BOGO_CODES, ...RULE_CODES])('has its own sentence for %s', (code) => {
     const message = messageFor(code);
 
     expect(message).not.toBe(FALLBACK);
@@ -70,7 +86,7 @@ describe('messageFor', () => {
   });
 
   it('never says food is safe or unsafe', () => {
-    for (const code of [...API_CODES, ...RULE_CODES]) {
+    for (const code of [...API_CODES, ...BOGO_CODES, ...RULE_CODES]) {
       expect(messageFor(code)).not.toMatch(/safe|spoil|expired food/i);
     }
   });
