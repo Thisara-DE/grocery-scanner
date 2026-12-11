@@ -2,8 +2,9 @@
 // through `execute`, which runs one command at a time: check, apply, save, then swap in the new
 // state. Reads (`snapshot`) never wait and never see a half-finished change.
 
-import { applyCommand, replay } from '../domain/apply';
+import { applyCommand, replay, RuleError } from '../domain/apply';
 import { CommandSchema, type Command } from '../domain/commands';
+import { MESSAGE_CHOOSE_PLACE, PLACES, placeFor } from '../domain/places';
 import type {
   DateRecord,
   MovementRecord,
@@ -149,6 +150,13 @@ export class PantryService {
         throw new OperationConflictError(command.operationId);
       }
       return { operationId: command.operationId, replayed: true, snapshot: this.snapshot() };
+    }
+
+    // New stock goes only to a house place. The check is here, on new commands, and not in the
+    // schema or applyCommand, because older journal entries hold free-typed places and must
+    // still replay (and their retries, answered above, still succeed).
+    if (command.action === 'add' && placeFor(command.location) === null) {
+      throw new RuleError('unknown_place', `${MESSAGE_CHOOSE_PLACE}: ${PLACES.join(', ')}`);
     }
 
     const next = applyCommand(state, command, this.clock().toISOString());

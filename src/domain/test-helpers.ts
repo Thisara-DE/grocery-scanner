@@ -32,7 +32,7 @@ export function addCommand(n: number, overrides: Record<string, unknown> = {}): 
     mode: 'purchase',
     product: { newProduct: { name: 'Chickpeas', barcode: CHICKPEAS_BARCODE } },
     quantity: 2,
-    location: 'Pantry',
+    location: 'Kitchen Pantry',
     dates: [],
     scans: [],
     ...overrides,

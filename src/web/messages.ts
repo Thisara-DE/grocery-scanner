@@ -51,6 +51,8 @@ const MESSAGES: Record<ApiCode | RuleCode, string> = {
   already_undone: 'That change has already been undone.',
   undo_would_go_negative: 'Undoing that would take the stock below zero, so it was not undone.',
   category_set_by_person: 'Someone has already chosen a type for that product.',
+  unknown_place:
+    'Choose Kitchen Pantry, Kitchen Cupboard or Basement. If the list looks different, reload the page.',
 };
 
 const FALLBACK_MESSAGE = 'Something went wrong. Try again.';

@@ -45,6 +45,34 @@ describe('PantryService before init', () => {
   });
 });
 
+describe('PantryService places', () => {
+  it('refuses new stock in a place that is not a house place, and keeps nothing', async () => {
+    const service = await startedService();
+
+    const refused = service.execute(addCommand(1, { location: 'Garage shelf' }));
+    await expect(refused).rejects.toBeInstanceOf(RuleError);
+    await expect(refused).rejects.toMatchObject({ code: 'unknown_place' });
+    expect(service.snapshot().revision).toBe(0);
+  });
+
+  it('takes a house place in any capitals or spaces', async () => {
+    const service = await startedService();
+
+    await service.execute(addCommand(1, { location: 'basement ' }));
+
+    expect(service.snapshot().stock).toHaveLength(1);
+  });
+
+  it('still rebuilds older entries in other places from the journal, and answers their retries', async () => {
+    const older = addCommand(1, { location: 'Garage shelf' });
+    const state = run(older);
+    const service = await startedService(new MemoryStore(state.operations));
+
+    expect(service.snapshot().stock[0]?.location).toBe('Garage shelf');
+    await expect(service.execute(older)).resolves.toMatchObject({ replayed: true });
+  });
+});
+
 describe('PantryService.init', () => {
   it('starts empty on an empty journal', async () => {
     const snapshot = (await startedService()).snapshot();

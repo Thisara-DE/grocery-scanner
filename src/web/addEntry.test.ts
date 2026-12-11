@@ -32,7 +32,7 @@ function catalogEntry(ingredientsText: string) {
 }
 
 function newProductOf(entry: ReturnType<typeof catalogEntry>) {
-  const checked = checkEntry(entry, 'initial_count', 'Pantry');
+  const checked = checkEntry(entry, 'initial_count', 'Kitchen Pantry');
   if (!checked.ok) throw new Error(`entry was refused: ${JSON.stringify(checked.errors)}`);
   const { product } = checked.command;
   if (!('newProduct' in product)) throw new Error('expected a new product');
@@ -66,5 +66,15 @@ describe('ingredients from the catalog', () => {
     expect(AddCommandSchema.safeParse(command).success).toBe(true);
     expect(newProduct.ingredientsText).toHaveLength(MAX_INGREDIENTS_LENGTH);
     expect(MAX_INGREDIENTS_LENGTH).toBe(4000);
+  });
+});
+
+describe('the place', () => {
+  it('refuses a place that is not a house place, and an empty one, with "Choose a place"', () => {
+    for (const place of ['Garage shelf', '']) {
+      const checked = checkEntry(catalogEntry(''), 'initial_count', place);
+      expect(checked.ok).toBe(false);
+      if (!checked.ok) expect(checked.errors.location).toBe('Choose a place');
+    }
   });
 });
