@@ -2,16 +2,15 @@
 // the printed dates, then confirm. The entry is deliberately NOT a <form>: a scanner presses Enter
 // after every code, and Enter must never save. Only the Confirm button saves.
 
-import { useId, useMemo } from 'react';
 import { Link } from 'react-router';
 import type { AddMode } from '../addEntry';
 import { BarcodeField } from '../components/BarcodeField';
 import { DateFields } from '../components/DateFields';
+import { PlaceField } from '../components/PlaceField';
 import { ProductFields } from '../components/ProductFields';
 import { TextField } from '../components/TextField';
 import { useAddEntry } from '../useAddEntry';
 import { useScannerFocus } from '../useScannerFocus';
-import { usePantry } from '../usePantry';
 
 const MODES: { value: AddMode; label: string }[] = [
   { value: 'purchase', label: 'Add purchase' },
@@ -21,15 +20,7 @@ const MODES: { value: AddMode; label: string }[] = [
 export function AddPage() {
   const add = useAddEntry();
   useScannerFocus(add.barcodeRef);
-  const { snapshot } = usePantry();
-  const locationListId = useId();
   const { entry, errors, outcome } = add;
-
-  // Places that already hold stock, offered as suggestions (the field still takes any text).
-  const knownLocations = useMemo(
-    () => [...new Set((snapshot?.stock ?? []).map((stock) => stock.location))].sort(),
-    [snapshot],
-  );
 
   return (
     <>
@@ -56,18 +47,7 @@ export function AddPage() {
         ))}
       </fieldset>
 
-      <TextField
-        label="Location"
-        list={locationListId}
-        value={add.location}
-        error={errors?.location}
-        onChange={(event) => add.setLocation(event.target.value)}
-      />
-      <datalist id={locationListId}>
-        {knownLocations.map((location) => (
-          <option key={location} value={location} />
-        ))}
-      </datalist>
+      <PlaceField value={add.location} error={errors?.location} onChange={add.setLocation} />
 
       <BarcodeField inputRef={add.barcodeRef} onScan={(raw) => void add.scan(raw)} />
       <button

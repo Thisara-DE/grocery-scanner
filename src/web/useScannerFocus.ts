@@ -1,7 +1,7 @@
 // Keeps a barcode scanner's typing out of the buttons. A scanner types the digits and presses
 // Enter. If a button holds focus (Confirm after a failed save, say) the digits would go nowhere
 // and the Enter would press that button. So a printable key, or Enter, typed while focus is on
-// a button, or nothing, moves focus to the barcode field first. Enter on a button is also
+// a button, nothing, or a dropdown marked data-pass-scans, moves focus to the barcode field first. Enter on a button is also
 // stopped from pressing it. Tab, Space and the arrow keys are left alone, so a keyboard user can
 // still reach a button and press it with Space.
 
@@ -20,9 +20,14 @@ const NOT_TEXT_INPUT = new Set([
   'submit',
 ]);
 
-/** True for a field the person types into, where a key press means what it says. */
+/**
+ * True for a field the person types into, where a key press means what it says. A dropdown
+ * counts (its letters jump to an option), except one marked `data-pass-scans`: that one is
+ * chosen right before a scan, so a key typed on it is a scan and belongs in the barcode field.
+ */
 function isTextEntry(target: EventTarget | null): boolean {
-  if (target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) return true;
+  if (target instanceof HTMLTextAreaElement) return true;
+  if (target instanceof HTMLSelectElement) return target.dataset.passScans === undefined;
   return target instanceof HTMLInputElement && !NOT_TEXT_INPUT.has(target.type);
 }
 

@@ -10,6 +10,7 @@ import {
   NewProductSchema,
   type Command,
 } from '../domain/commands';
+import { MESSAGE_CHOOSE_PLACE, placeFor } from '../domain/places';
 import type { LookupResult } from '../server/lookup';
 import { draftFromBarcodeDate, toDateInput, type DateDraft } from './dateDraft';
 import { describeDate } from './dates';
@@ -298,6 +299,9 @@ export function checkEntry(entry: EntryDraft, mode: AddMode, location: string): 
   const parsed = CommandSchema.safeParse(addCommandInput(entry, mode, location));
   const errors = parsed.success ? fieldErrorsFrom([]) : fieldErrorsFrom(parsed.error.issues);
   if (entry.dates.length === 0 && !entry.noDate) errors.dates = MESSAGE_NEEDS_DATE;
+  // The schema takes any place, so older journal entries still replay; new stock must go to
+  // a house place, which the server checks too.
+  if (placeFor(location) === null) errors.location = MESSAGE_CHOOSE_PLACE;
 
   if (parsed.success && parsed.data.action === 'add' && !hasErrors(errors)) {
     return { ok: true, command: parsed.data };

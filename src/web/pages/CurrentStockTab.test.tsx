@@ -282,6 +282,33 @@ describe('CurrentStockTab: search, place and type', () => {
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
 
+  it('always lists All places and the three house places, then older places; an old spelling counts as its house place', async () => {
+    const user = userEvent.setup();
+    serve(
+      snapshotFrom([
+        addCommand(1, { location: 'kitchen pantry' }),
+        addCommand(2, { product: lentils, location: 'Garage shelf' }),
+      ]),
+    );
+    renderPage();
+    await screen.findByRole('table');
+
+    const places = within(screen.getByRole('group', { name: 'Place' })).getAllByRole('button');
+    expect(places.map((button) => button.textContent)).toEqual([
+      'All places',
+      'Kitchen Pantry',
+      'Kitchen Cupboard',
+      'Basement',
+      'Garage shelf',
+    ]);
+
+    await user.click(screen.getByRole('button', { name: 'Kitchen Pantry' }));
+    expect(productOrder()).toEqual(['Chickpeas']);
+
+    await user.click(screen.getByRole('button', { name: 'Basement' }));
+    expect(screen.getByText('Nothing matches the chosen place and type.')).toBeInTheDocument();
+  });
+
   it('keeps the place and type buttons when the search leaves nothing, so they can be changed', async () => {
     const user = userEvent.setup();
     serve(threePlacesAndTypes());

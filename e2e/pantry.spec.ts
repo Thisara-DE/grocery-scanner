@@ -71,7 +71,7 @@ async function addLot(
 /** Opens the add page and adds a June 2027 lot of 2, then a March 2028 lot of 3, of one product. */
 async function addTwoLots(page: Page, name: string, barcode: string): Promise<void> {
   await page.goto('/add');
-  await page.getByLabel('Location', { exact: true }).fill('Pantry');
+  await page.getByLabel('Location', { exact: true }).selectOption('Kitchen Pantry');
   await addLot(page, name, barcode, { quantity: 2, ...JUNE_2027 }, false);
   await addLot(page, name, barcode, { quantity: 3, ...MARCH_2028 }, true);
 }
@@ -130,7 +130,7 @@ async function expectPlaceChosen(page: Page, place: string): Promise<void> {
 /** Adds one lot of 1 of a new product in the given place, on the add page. */
 async function addProduct(page: Page, name: string, barcode: string, place: string): Promise<void> {
   await page.goto('/add');
-  await page.getByLabel('Location', { exact: true }).fill(place);
+  await page.getByLabel('Location', { exact: true }).selectOption(place);
   await addLot(page, name, barcode, { quantity: 1, ...JUNE_2027 }, false);
 }
 
@@ -144,7 +144,7 @@ test('adding two lots of one scanned product shows one row with 5 in stock and t
   const chickpeas = stockRow(page, 'Chickpeas');
   await expect(chickpeas).toHaveCount(1);
   await expect(cell(chickpeas, 'Quantity')).toHaveText('5');
-  await expect(cell(chickpeas, 'Place')).toHaveText('Pantry');
+  await expect(cell(chickpeas, 'Place')).toHaveText('Kitchen Pantry');
   await expect(cell(chickpeas, 'Earliest date')).toContainText('Best before Jun 2027');
 
   const entries = await openEntries(chickpeas);
@@ -220,13 +220,13 @@ test('the three tabs are there, Recipes says it is not built yet, and Publix BOG
 test('choosing a place narrows the table and survives a visit to a stock page and Back to the pantry', async ({
   page,
 }) => {
-  await addProduct(page, 'Frozen peas', FROZEN_PEAS_BARCODE, 'Freezer');
-  await addProduct(page, 'Canned corn', CANNED_CORN_BARCODE, 'Garage');
+  await addProduct(page, 'Frozen peas', FROZEN_PEAS_BARCODE, 'Basement');
+  await addProduct(page, 'Canned corn', CANNED_CORN_BARCODE, 'Kitchen Cupboard');
   await page.goto('/');
   await expect(stockRow(page, 'Frozen peas')).toBeVisible();
   await expect(stockRow(page, 'Canned corn')).toBeVisible();
 
-  await choosePlace(page, 'Freezer');
+  await choosePlace(page, 'Basement');
 
   await expect(stockRow(page, 'Frozen peas')).toBeVisible();
   await expect(stockRow(page, 'Canned corn')).toHaveCount(0);
@@ -237,11 +237,11 @@ test('choosing a place narrows the table and survives a visit to a stock page an
 
   await expect(stockRow(page, 'Frozen peas')).toBeVisible();
   await expect(stockRow(page, 'Canned corn')).toHaveCount(0);
-  await expectPlaceChosen(page, 'Freezer');
+  await expectPlaceChosen(page, 'Basement');
 });
 
 test('a new product shows "Not sorted" when sorting is off', async ({ page }) => {
-  await addProduct(page, 'Basmati rice', RICE_BARCODE, 'Pantry');
+  await addProduct(page, 'Basmati rice', RICE_BARCODE, 'Kitchen Pantry');
   await page.goto('/');
 
   // The e2e servers run with PRODUCT_SORTING=off, so nobody is working on it either.
@@ -249,7 +249,7 @@ test('a new product shows "Not sorted" when sorting is off', async ({ page }) =>
 });
 
 test('saving a type on the stock page shows it in the table', async ({ page }) => {
-  await addProduct(page, 'Tomato soup', SOUP_BARCODE, 'Pantry');
+  await addProduct(page, 'Tomato soup', SOUP_BARCODE, 'Kitchen Pantry');
   await page.goto('/');
   await expect(cell(stockRow(page, 'Tomato soup'), 'Type')).toHaveText('Not sorted');
 
@@ -288,7 +288,7 @@ test('sending the same add twice through the API raises the total once', async (
     mode: 'initial_count',
     product: { newProduct: { name } },
     quantity,
-    location: 'Pantry',
+    location: 'Kitchen Pantry',
     dates: [],
     scans: [],
   });
@@ -309,6 +309,44 @@ test('sending the same add twice through the API raises the total once', async (
   expect(((await first.json()) as { replayed: boolean }).replayed).toBe(false);
   expect(((await second.json()) as { replayed: boolean }).replayed).toBe(true);
   expect(await totalOfOatMilk()).toBe(before + 4);
+});
+
+test('a scan typed right after choosing a place reaches the barcode field, not the dropdown', async ({
+  page,
+}) => {
+  await page.goto('/add');
+  const location = page.getByLabel('Location', { exact: true });
+  await location.selectOption('Kitchen Cupboard');
+  await location.focus();
+
+  // Keystrokes, the way a scanner sends them. It starts with letters that match options
+  // ("B", "K"), so a dropdown that took the keys would jump to another place.
+  await page.keyboard.type('BK-SHELF-7');
+  await page.keyboard.press('Enter');
+
+  await expect(page.getByLabel('Name', { exact: true })).toBeVisible();
+  await expect(location).toHaveValue('Kitchen Cupboard');
+  await expect(page.getByLabel('Scan or type a barcode')).toBeFocused();
+});
+
+test('the API refuses new stock in a place that is not one of the house places', async ({
+  request,
+}) => {
+  const response = await request.post('/api/operations', {
+    data: {
+      action: 'add',
+      operationId: randomUUID(),
+      mode: 'initial_count',
+      product: { newProduct: { name: 'Oat milk' } },
+      quantity: 1,
+      location: 'Garage',
+      dates: [],
+      scans: [],
+    },
+  });
+
+  expect(response.status()).toBe(422);
+  expect(((await response.json()) as { error: { code: string } }).error.code).toBe('unknown_place');
 });
 
 test('the app can be installed: a standalone manifest and a registered service worker', async ({

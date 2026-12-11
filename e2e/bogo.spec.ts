@@ -64,7 +64,7 @@ async function expectSummaryOfThreeItems(page: Page): Promise<void> {
 /** Adds a product of 2 on the add page, with no date, the way a household would. */
 async function addGardenHummus(page: Page): Promise<void> {
   await page.goto('/add');
-  await page.getByLabel('Location', { exact: true }).fill('Fridge');
+  await page.getByLabel('Location', { exact: true }).selectOption('Kitchen Cupboard');
   await page.getByLabel('Scan or type a barcode').pressSequentially(HUMMUS_BARCODE);
   await page.getByLabel('Scan or type a barcode').press('Enter');
   await page.getByLabel('Name', { exact: true }).fill('Garden Hummus');
