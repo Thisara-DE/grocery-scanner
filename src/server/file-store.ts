@@ -62,7 +62,7 @@ type FileStamp = { size: number; mtimeMs: number } | 'absent';
 const sameStamp = (a: FileStamp, b: FileStamp): boolean =>
   a === 'absent' || b === 'absent' ? a === b : a.size === b.size && a.mtimeMs === b.mtimeMs;
 
-function errorCode(error: unknown): string | undefined {
+export function errorCode(error: unknown): string | undefined {
   return typeof error === 'object' && error !== null && 'code' in error
     ? String((error as { code: unknown }).code)
     : undefined;
@@ -180,22 +180,32 @@ export class FileStore implements PantryStore {
     );
   }
 
-  private async renameWithRetry(tempPath: string): Promise<void> {
-    for (let attempt = 0; ; attempt += 1) {
-      try {
-        await this.renameFile(tempPath, this.filePath);
-        return;
-      } catch (error) {
-        const pause = RETRY_PAUSES_MS[attempt];
-        if (pause === undefined || !RETRYABLE_CODES.has(errorCode(error) ?? '')) throw error;
-        await this.sleep(pause);
-      }
+  private renameWithRetry(tempPath: string): Promise<void> {
+    return renameWithRetry(this.renameFile, this.sleep, tempPath, this.filePath);
+  }
+}
+
+/** Renames, waiting and trying again while another program holds a file. Shared with the BOGO store. */
+export async function renameWithRetry(
+  renameFile: (from: string, to: string) => Promise<void>,
+  sleep: (milliseconds: number) => Promise<void>,
+  from: string,
+  to: string,
+): Promise<void> {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      await renameFile(from, to);
+      return;
+    } catch (error) {
+      const pause = RETRY_PAUSES_MS[attempt];
+      if (pause === undefined || !RETRYABLE_CODES.has(errorCode(error) ?? '')) throw error;
+      await sleep(pause);
     }
   }
 }
 
 /** Writes the text and asks the disk to store it before returning, so the rename is safe. */
-async function writeAndFlush(filePath: string, text: string): Promise<void> {
+export async function writeAndFlush(filePath: string, text: string): Promise<void> {
   const handle = await open(filePath, 'w');
   try {
     await handle.writeFile(text, 'utf8');
