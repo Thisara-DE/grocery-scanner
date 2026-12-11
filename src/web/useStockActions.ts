@@ -1,5 +1,5 @@
-// The actions on the stock page: use / remove, recount, change the type, attach a barcode and undo. The page itself
-// only draws them.
+// The actions on the stock page: use / remove, recount, change the type, attach a barcode and
+// undo. The page itself only draws them.
 //
 // The same two rules as the add-groceries page keep a shaky connection from doing damage:
 //  - an action has ONE operation id, used for every attempt until it succeeds, so a retry after

@@ -8,18 +8,24 @@ const KNOWN = ['Canned beans', 'Soups'];
 function renderPicker(overrides: Partial<React.ComponentProps<typeof TypePicker>> = {}) {
   const onSave = vi.fn();
   const onSortAgain = vi.fn();
-  render(
-    <TypePicker
-      current="Soups"
-      known={KNOWN}
-      canSortAgain
-      busy={false}
-      onSave={onSave}
-      onSortAgain={onSortAgain}
-      {...overrides}
-    />,
-  );
-  return { onSave, onSortAgain, user: userEvent.setup() };
+  const props = {
+    current: 'Soups',
+    known: KNOWN,
+    canSortAgain: true,
+    busy: false,
+    onSave,
+    onSortAgain,
+    ...overrides,
+  };
+  const { rerender } = render(<TypePicker {...props} />);
+  return {
+    onSave,
+    onSortAgain,
+    user: userEvent.setup(),
+    // Draws the same picker again with some props changed, as the page does after a save.
+    rerender: (changes: Partial<React.ComponentProps<typeof TypePicker>>) =>
+      rerender(<TypePicker {...props} {...changes} />),
+  };
 }
 
 const select = () => screen.getByRole('combobox', { name: 'Type' });
@@ -51,7 +57,7 @@ describe('TypePicker: the list', () => {
     expect(select()).toHaveDisplayValue('Weekend bakes');
   });
 
-  it('starts on the current type, and on "Not sorted" when there is none', () => {
+  it('starts on the current type', () => {
     renderPicker();
     expect(select()).toHaveDisplayValue('Soups');
   });
@@ -67,6 +73,21 @@ describe('TypePicker: the list', () => {
     renderPicker();
 
     expect(screen.queryByRole('option', { name: 'Not sorted' })).toBeNull();
+  });
+});
+
+describe('TypePicker: when the current type changes', () => {
+  it('moves to the new type and drops the New type field, keeping the same select', async () => {
+    const { user, rerender } = renderPicker({ current: '' });
+    const before = select();
+    await user.selectOptions(before, 'New type…');
+    await user.type(screen.getByLabelText('New type'), 'Frozen meals');
+
+    rerender({ current: 'Frozen meals', known: [...KNOWN, 'Frozen meals'] });
+
+    expect(select()).toBe(before);
+    expect(select()).toHaveDisplayValue('Frozen meals');
+    expect(screen.queryByLabelText('New type')).toBeNull();
   });
 });
 

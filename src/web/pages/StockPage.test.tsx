@@ -916,6 +916,61 @@ describe('StockPage: type', () => {
     expect(posted(1).operationId).toBe(posted(0).operationId);
   });
 
+  it('keeps the same Save type button after a save that changes the type, so focus stays', async () => {
+    answerWith(snapshotFrom([fiveChickpeas, byPerson(2, 'Soups')]));
+    const user = await openPage();
+    const button = saveTypeButton();
+
+    await user.selectOptions(typeSelect(), 'Soups');
+    await user.click(button);
+    await confirmed('Type saved');
+
+    expect(saveTypeButton()).toBe(button);
+    expect(button).toBeInTheDocument();
+    expect(button).toHaveFocus();
+    expect(typeSelect()).toHaveDisplayValue('Soups');
+  });
+
+  it('keeps the same select after a sort again that empties the type', async () => {
+    getPantry.mockResolvedValue(sorting(byClaude(2)));
+    answerWith(sorting(byClaude(2), clearCategoryCommand(3, { productId: PRODUCT_ID })));
+    const user = await openPage();
+    const select = typeSelect();
+
+    await user.selectOptions(select, 'Let Claude sort it again');
+    await user.click(saveTypeButton());
+    await confirmed('Claude will sort it again');
+
+    expect(typeSelect()).toBe(select);
+    expect(select).toHaveDisplayValue('Not sorted');
+  });
+
+  it('a different type after an uncertain failure is sent as a new operation', async () => {
+    postOperation.mockRejectedValueOnce(new api.ApiError('network_error', 'offline'));
+    const user = await openPage();
+    await user.selectOptions(typeSelect(), 'Soups');
+    await user.click(saveTypeButton());
+    await screen.findByRole('alert');
+
+    answerWith(snapshotFrom([fiveChickpeas, byPerson(2, 'Baking')]));
+    await user.selectOptions(typeSelect(), 'Baking');
+    await user.click(saveTypeButton());
+
+    await confirmed('Type saved');
+    expect(posted(1)).toMatchObject({ category: 'Baking' });
+    expect(posted(1).operationId).not.toBe(posted(0).operationId);
+  });
+
+  it('puts the failure above Save type, as Use and Recount do', async () => {
+    postOperation.mockRejectedValueOnce(new api.ApiError('unknown_product', 'x'));
+    const user = await openPage();
+    await user.selectOptions(typeSelect(), 'Soups');
+    await user.click(saveTypeButton());
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.compareDocumentPosition(saveTypeButton())).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
   it("a scanner's Enter in the New type field does not save", async () => {
     const user = await openPage();
 

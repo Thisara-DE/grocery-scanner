@@ -2,7 +2,7 @@
 // the product back to Claude. It only draws the choices; saving (and its rules) is in
 // useStockActions. It is not inside a <form>, so Enter in the New type field cannot save.
 
-import { useId, useState } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { NOT_SORTED, canonicalCategory, categoryKey } from '../../domain/categories';
 import { TextField } from './TextField';
 
@@ -20,6 +20,8 @@ interface Props {
   onSortAgain(): void;
   /** Called when the person changes the choice or the text, so the page can drop an old error. */
   onEdit?: () => void;
+  /** Shown just above the button (the page puts the failure of a send here). */
+  children?: ReactNode;
 }
 
 // What the select holds. A real type is "type:" plus its name, so no type can equal a choice.
@@ -37,6 +39,7 @@ export function TypePicker({
   onSave,
   onSortAgain,
   onEdit,
+  children,
 }: Props) {
   const selectId = useId();
 
@@ -50,6 +53,17 @@ export function TypePicker({
 
   const [choice, setChoice] = useState(startingChoice);
   const [newType, setNewType] = useState('');
+
+  // The saved type changed (this person's save, a sort-again, or Claude's answer arriving). The
+  // picker must stay mounted, or a keyboard user's focus would fall to the page, so it starts over
+  // here instead of being given a new key. The New type draft goes too: after a save it has been
+  // used, and after a change from elsewhere the list it was written against has moved on.
+  const [seenCurrent, setSeenCurrent] = useState(current);
+  if (current !== seenCurrent) {
+    setSeenCurrent(current);
+    setChoice(startingChoice);
+    setNewType('');
+  }
 
   function save() {
     if (choice === SORT_AGAIN) {
@@ -100,6 +114,7 @@ export function TypePicker({
           }}
         />
       )}
+      {children}
       {/* "Not sorted" is not a type anyone can save, so there is nothing to send yet. */}
       <button type="button" disabled={busy || choice === NONE} onClick={save}>
         Save type

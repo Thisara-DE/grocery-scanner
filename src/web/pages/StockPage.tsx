@@ -265,8 +265,6 @@ function StockDetail({ stock, snapshot }: { stock: StockRecord; snapshot: Pantry
       {product !== undefined && (
         <Section title="Type">
           <TypePicker
-            // A new key (the type changed) starts the picker again on the saved type.
-            key={product.category}
             current={product.category}
             known={knownCategories(snapshot.products)}
             canSortAgain={snapshot.sorting.state !== 'off'}
@@ -275,8 +273,9 @@ function StockDetail({ stock, snapshot }: { stock: StockRecord; snapshot: Pantry
             onSave={(category) => void actions.saveType(product.product_id, category)}
             onSortAgain={() => void actions.sortAgain(product.product_id)}
             onEdit={actions.clearTypeError}
-          />
-          <Failure failure={actions.failure} action="type" />
+          >
+            <Failure failure={actions.failure} action="type" />
+          </TypePicker>
         </Section>
       )}
 
