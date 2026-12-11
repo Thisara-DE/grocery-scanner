@@ -28,10 +28,14 @@ export default defineConfig({
   // A test that fails once must show up as a failure: a retry would add its groceries a second
   // time and hide what went wrong.
   retries: 0,
-  // With the default number of workers (4 here), first page loads of a fresh server stalled for
-  // 20 to 35 seconds in 2 of 3 local runs (Windows, project in a Dropbox folder). The cause was not
-  // found. With 2 workers 5 of 5 runs passed. Revisit if CI shows stalls.
-  workers: 2,
+  // One worker: a project's spec files (pantry, bogo) share that project's server and pantry, and
+  // Playwright runs different files in parallel, one worker each. The two files would then write
+  // to one pantry at the same moment. Each test also keeps to its own products, so this is a second
+  // guard, not the only one. One worker also avoids a stall seen with more: with the default (4
+  // here), first page loads of a fresh server stalled for 20 to 35 seconds in 2 of 3 local runs
+  // (Windows, project in a Dropbox folder); with 2 workers 5 of 5 runs passed. Revisit if the run
+  // gets too slow.
+  workers: 1,
   reporter: [['list']],
   globalTeardown: './e2e/global-teardown.ts',
 

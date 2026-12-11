@@ -264,33 +264,51 @@ test('saving a type on the stock page shows it in the table', async ({ page }) =
 });
 
 test('sending the same add twice through the API raises the total once', async ({ request }) => {
-  const totalInStock = async (): Promise<number> => {
+  // Only the rows of this test's own product are summed. The pantry is shared with every other
+  // test of the project (the BOGO spec adds groceries too), so a pantry-wide total would move
+  // whenever another test happens to add something between the two reads.
+  const totalOfOatMilk = async (): Promise<number> => {
     const response = await request.get('/api/pantry');
     expect(response.ok()).toBe(true);
-    const pantry = (await response.json()) as { stock: { package_count: number | null }[] };
-    return pantry.stock.reduce((sum, row) => sum + (row.package_count ?? 0), 0);
+    const pantry = (await response.json()) as {
+      products: { product_id: string; name: string }[];
+      stock: { product_id: string; package_count: number | null }[];
+    };
+    const oatMilk = new Set(
+      pantry.products.filter((product) => product.name === 'Oat milk').map((p) => p.product_id),
+    );
+    return pantry.stock
+      .filter((row) => oatMilk.has(row.product_id))
+      .reduce((sum, row) => sum + (row.package_count ?? 0), 0);
   };
-  const body = {
+  const add = (operationId: string, name: string, quantity: number) => ({
     action: 'add',
     // The id is what makes the second send a repeat of the first, not a new purchase.
-    operationId: randomUUID(),
+    operationId,
     mode: 'initial_count',
-    product: { newProduct: { name: 'Oat milk' } },
-    quantity: 4,
+    product: { newProduct: { name } },
+    quantity,
     location: 'Pantry',
     dates: [],
     scans: [],
-  };
-  const before = await totalInStock();
+  });
+  const body = add(randomUUID(), 'Oat milk', 4);
+  const before = await totalOfOatMilk();
 
   const first = await request.post('/api/operations', { data: body });
+  // Somebody else's groceries land between the two sends, as another spec's would. They are not
+  // oat milk, so they must not enter this test's numbers.
+  const other = await request.post('/api/operations', {
+    data: add(randomUUID(), 'Other groceries added meanwhile', 3),
+  });
   const second = await request.post('/api/operations', { data: body });
 
   expect(first.ok()).toBe(true);
+  expect(other.ok()).toBe(true);
   expect(second.ok()).toBe(true);
   expect(((await first.json()) as { replayed: boolean }).replayed).toBe(false);
   expect(((await second.json()) as { replayed: boolean }).replayed).toBe(true);
-  expect(await totalInStock()).toBe(before + 4);
+  expect(await totalOfOatMilk()).toBe(before + 4);
 });
 
 test('the app can be installed: a standalone manifest and a registered service worker', async ({
