@@ -192,21 +192,65 @@ describe('BogoTab: the cycle line', () => {
   });
 });
 
+describe('BogoTab: the Publix weekly ad', () => {
+  it("links to Publix's weekly ad in a new tab and says how to save it as a PDF", async () => {
+    serve({ state: bogoState(threeItems()) });
+    renderTab();
+
+    const link = await screen.findByRole('link', { name: 'Open the Publix weekly ad' });
+    expect(link).toHaveAttribute(
+      'href',
+      'https://www.publix.com/savings/weekly-ad?promotionType=1&isSneakPeek=false&langId=1',
+    );
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(
+      screen.getByText(
+        'Save it as a PDF from the print screen (Ctrl+P on a computer; Share, then Print on a phone), then upload it here.',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('shows no link when uploads are off', async () => {
+    serve({ state: { ...bogoState(threeItems()), uploads: 'off' } });
+    renderTab();
+
+    expect(await screen.findByText('Uploading an ad is not available here.')).toBeInTheDocument();
+    expect(
+      screen.queryByRole('link', { name: 'Open the Publix weekly ad' }),
+    ).not.toBeInTheDocument();
+  });
+});
+
 describe('BogoTab: groups and rows', () => {
-  it('folds groups, which start open and show their counts', async () => {
+  it('shows groups folded, with their counts, and opens one when its heading is clicked', async () => {
     const user = userEvent.setup();
     serve({ state: bogoState(threeItems()) });
     renderTab();
 
     const deli = (await screen.findByText('Deli (2)')).closest('details');
     const bakery = screen.getByText('Bakery (1)').closest('details');
-    expect(deli).toHaveAttribute('open');
-    expect(bakery).toHaveAttribute('open');
+    expect(deli).not.toHaveAttribute('open');
+    expect(bakery).not.toHaveAttribute('open');
 
     await user.click(screen.getByText('Deli (2)'));
 
-    expect(deli).not.toHaveAttribute('open');
-    expect(bakery).toHaveAttribute('open');
+    expect(deli).toHaveAttribute('open');
+    expect(bakery).not.toHaveAttribute('open');
+  });
+
+  it('opens the groups that match while the search box has text, and folds them again when it is cleared', async () => {
+    const user = userEvent.setup();
+    serve({ state: bogoState(threeItems()) });
+    renderTab();
+    await screen.findByText('Deli (2)');
+    const search = screen.getByRole('searchbox', { name: 'Search pantry' });
+
+    await user.type(search, 'hummus');
+    expect(screen.getByText('Deli (1)').closest('details')).toHaveAttribute('open');
+
+    await user.clear(search);
+    expect(screen.getByText('Deli (2)').closest('details')).not.toHaveAttribute('open');
   });
 
   it("shows a row with its details and savings, and a Have line with the product's name, and a Similar line", async () => {

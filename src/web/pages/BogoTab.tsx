@@ -14,6 +14,10 @@ import { messageFor } from '../messages';
 import { usePantry } from '../usePantry';
 import { usePantryOutlet } from './PantryLayout';
 
+// Publix's weekly ad for the store its site remembers for this browser, from the first page.
+const PUBLIX_WEEKLY_AD_URL =
+  'https://www.publix.com/savings/weekly-ad?promotionType=1&isSneakPeek=false&langId=1';
+
 export function BogoTab() {
   const { snapshot } = usePantry();
   const { query } = usePantryOutlet();
@@ -103,6 +107,25 @@ export function BogoTab() {
             )}
             {state.uploads === 'on' && <BogoUpload notBought={notBought} onSaved={bogo.apply} />}
           </div>
+          {state.uploads === 'on' && (
+            // The app cannot fetch or print Publix's page itself: a browser lets no site print
+            // another site's page, and Publix refuses automated reading. So it opens the ad for
+            // the person, whose own browser saves it as a PDF.
+            <div className="bogo-source">
+              <a
+                className="button secondary"
+                href={PUBLIX_WEEKLY_AD_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Open the Publix weekly ad
+              </a>
+              <p className="bogo-quiet">
+                Save it as a PDF from the print screen (Ctrl+P on a computer; Share, then Print on a
+                phone), then upload it here.
+              </p>
+            </div>
+          )}
           {state.uploads === 'off' && <p>Uploading an ad is not available here.</p>}
 
           {ad === null ? (
@@ -132,6 +155,7 @@ export function BogoTab() {
               {shown.groups.length > 0 ? (
                 <BogoGroups
                   groups={shown.groups}
+                  expanded={trimmedQuery !== ''}
                   pending={pending}
                   onToggleToBuy={toggleToBuy}
                   onRemove={remove}

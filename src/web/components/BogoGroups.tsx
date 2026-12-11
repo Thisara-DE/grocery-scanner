@@ -7,6 +7,8 @@ import type { BogoRow, BogoView, StockLine } from '../../domain/bogo';
 
 interface Props {
   groups: BogoView['groups'];
+  /** True while the search box has text: the groups left open so the matches show. */
+  expanded: boolean;
   /** Items with a change on its way: their buttons wait for the answer. */
   pending: ReadonlySet<string>;
   onToggleToBuy(row: BogoRow): void;
@@ -84,13 +86,14 @@ function ItemRow({
   );
 }
 
-export function BogoGroups({ groups, pending, onToggleToBuy, onRemove }: Props) {
+export function BogoGroups({ groups, expanded, pending, onToggleToBuy, onRemove }: Props) {
   return (
     <div className="bogo-groups">
       {groups.map((group) => (
-        // `open` only sets the starting state: React does not touch it again, so a group the
-        // person folded stays folded when the ad reloads.
-        <details key={group.name} className="bogo-group" open>
+        // Groups start folded, so a long ad fits on a phone screen. React sets `open` only when
+        // `expanded` changes (a search starts or is cleared), so a group the person opened stays
+        // open when the ad reloads.
+        <details key={group.name} className="bogo-group" open={expanded}>
           <summary>{`${group.name} (${group.rows.length})`}</summary>
           <ul className="bogo-list">
             {group.rows.map((row) => (

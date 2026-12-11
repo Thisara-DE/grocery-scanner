@@ -95,6 +95,11 @@ test.describe.serial('the Publix BOGO tab', () => {
     await expect(page.getByText('Deli (1)')).toBeVisible();
     await expect(page.getByText('Snacks (1)')).toBeVisible();
     await expect(page.getByText('Pasta and grains (1)')).toBeVisible();
+    // Groups start folded; she opens each to see its items.
+    await expect(page.getByText('Harbor Potato Chips')).toBeHidden();
+    for (const group of ['Deli (1)', 'Snacks (1)', 'Pasta and grains (1)']) {
+      await page.getByText(group).click();
+    }
     await expect(page.getByText('Garden Hummus', { exact: true })).toHaveCount(1);
     await expect(page.getByText('Harbor Potato Chips')).toBeVisible();
     await expect(page.getByText('Mill Road Spaghetti')).toBeVisible();
@@ -113,6 +118,7 @@ test.describe.serial('the Publix BOGO tab', () => {
     await page.getByRole('button', { name: 'Save' }).click();
 
     // The tab reloads itself while the stock is being checked; no Refresh is pressed.
+    await page.getByText('Deli (1)').click();
     const hummus = page.getByRole('listitem').filter({ hasText: 'Garden Hummus' });
     await expect(hummus.getByText('Have 2')).toBeVisible({ timeout: 20_000 });
     await expect(hummus.getByText('2 Garden Hummus')).toBeVisible();
@@ -122,6 +128,7 @@ test.describe.serial('the Publix BOGO tab', () => {
     page,
   }) => {
     await page.goto('/bogo');
+    await page.getByText('Snacks (1)').click();
     const row = page.getByRole('listitem').filter({ hasText: 'Harbor Potato Chips' });
     await row.getByRole('button', { name: 'To buy' }).click();
 

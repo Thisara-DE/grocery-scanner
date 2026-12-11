@@ -1034,6 +1034,20 @@ fieldset > .choice:has(input:checked) {
   margin-bottom: 1rem;
 }
 
+/* The link to Publix's own ad and the line on saving it as a PDF. */
+.bogo-source {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.bogo-source p {
+  margin: 0;
+  flex: 1 1 16rem;
+}
+
 .bogo-cycle {
   margin: 0;
   font-weight: 600;
