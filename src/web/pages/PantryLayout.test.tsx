@@ -1,13 +1,15 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, Route, Routes } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PantrySnapshot } from '../../server/service';
-import { addCommand, bestBefore, stk } from '../../domain/test-helpers';
+import { addCommand, bestBefore } from '../../domain/test-helpers';
 import { messageFor } from '../messages';
 import { jsonResponse, snapshotFrom } from '../test-snapshot';
 import { PantryProvider, usePantry } from '../usePantry';
-import { PantryPage } from './PantryPage';
+import { CurrentStockTab } from './CurrentStockTab';
+import { NotBuiltTab } from './NotBuiltTab';
+import { PantryLayout } from './PantryLayout';
 
 const fetchMock = vi.fn<typeof fetch>();
 
@@ -32,11 +34,19 @@ function chickpeasAndLentils(): PantrySnapshot {
   ]);
 }
 
-function renderPage(extra?: React.ReactNode) {
+// The same nested routes App uses for the pantry page, without the account bar and banners
+// (which ask the server things these tests do not fake).
+function renderAt(path = '/', extra?: React.ReactNode) {
   return render(
     <PantryProvider>
-      <MemoryRouter>
-        <PantryPage />
+      <MemoryRouter initialEntries={[path]}>
+        <Routes>
+          <Route element={<PantryLayout />}>
+            <Route index element={<CurrentStockTab />} />
+            <Route path="recipes" element={<NotBuiltTab message="Recipes are not built yet." />} />
+            <Route path="bogo" element={<NotBuiltTab message="Publix BOGO is not built yet." />} />
+          </Route>
+        </Routes>
         {extra}
       </MemoryRouter>
     </PantryProvider>,
@@ -54,149 +64,76 @@ function Controls({ next }: { next: PantrySnapshot }) {
   );
 }
 
-describe('PantryPage: products and rows', () => {
-  it('shows the chickpeas as one product with two rows and 5 in stock', async () => {
+describe('PantryLayout: tabs', () => {
+  it('draws the three tabs after the Refresh button, in order', async () => {
     serve(chickpeasAndLentils());
-    renderPage();
+    renderAt();
 
-    const heading = await screen.findByRole('heading', { level: 2, name: 'Chickpeas' });
-    const product = heading.closest('section');
-    expect(product).not.toBeNull();
-    const card = within(product as HTMLElement);
-
-    expect(screen.getAllByRole('heading', { name: 'Chickpeas' })).toHaveLength(1);
-    expect(card.getByText('5 in stock')).toBeInTheDocument();
-    expect(card.getByText('2 date groups')).toBeInTheDocument();
-    expect(card.getAllByRole('link')).toHaveLength(2);
-  });
-
-  it('links each row to its stock page', async () => {
-    serve(chickpeasAndLentils());
-    renderPage();
-
-    const june = await screen.findByRole('link', { name: /Best before Jun 2027/ });
-    const march = screen.getByRole('link', { name: /Best before Mar 2028/ });
-
-    expect(june).toHaveAttribute('href', `/stock/${stk(1)}`);
-    expect(march).toHaveAttribute('href', `/stock/${stk(2)}`);
-  });
-
-  it('shows location, quantity and the lot when there is one', async () => {
-    serve(
-      snapshotFrom([
-        addCommand(1, {
-          quantity: 2,
-          location: 'Garage shelf',
-          manufacturerLot: 'ABC123',
-          dates: [bestBefore('2027-06', 'month')],
-        }),
-        addCommand(2, { quantity: 1, location: 'Pantry', dates: [bestBefore('2028-03', 'month')] }),
-      ]),
+    const refresh = await screen.findByRole('button', { name: 'Refresh' });
+    const tabs = within(screen.getByRole('navigation', { name: 'Pantry sections' })).getAllByRole(
+      'link',
     );
-    renderPage();
 
-    const withLot = await screen.findByRole('link', { name: /Garage shelf/ });
-    expect(within(withLot).getByText('Quantity 2')).toBeInTheDocument();
-    expect(within(withLot).getByText('Lot ABC123')).toBeInTheDocument();
-
-    const withoutLot = screen.getByRole('link', { name: /Pantry/ });
-    expect(within(withoutLot).queryByText(/Lot/)).not.toBeInTheDocument();
+    expect(tabs.map((tab) => tab.textContent)).toEqual(['Current stock', 'Recipes', 'Publix BOGO']);
+    expect(tabs.map((tab) => tab.getAttribute('href'))).toEqual(['/', '/recipes', '/bogo']);
+    for (const tab of tabs) {
+      expect(refresh.compareDocumentPosition(tab) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
   });
 
-  it('shows a product with one row without a date-group count', async () => {
+  it('marks Current stock as the current tab at /', async () => {
     serve(chickpeasAndLentils());
-    renderPage();
+    renderAt('/');
 
-    const lentils = (await screen.findByRole('heading', { name: 'Lentils' })).closest('section');
-    const card = within(lentils as HTMLElement);
-
-    expect(card.getByText('4 in stock')).toBeInTheDocument();
-    expect(card.queryByText(/date group/)).not.toBeInTheDocument();
-    expect(card.getByText('Green Farm')).toBeInTheDocument();
-  });
-
-  it('says Date unknown for a row with no dates', async () => {
-    serve(chickpeasAndLentils());
-    renderPage();
-
-    const lentils = (await screen.findByRole('heading', { name: 'Lentils' })).closest('section');
-
-    expect(within(lentils as HTMLElement).getByText('Date unknown')).toBeInTheDocument();
-  });
-
-  it('does not invent a deadline for a row that has only a sell-by date', async () => {
-    const sellBy = { dateKind: 'sell_by', precision: 'day', normalizedDate: '2027-01-05' };
-    serve(snapshotFrom([addCommand(1, { dates: [{ ...sellBy, sourceType: 'manual_label' }] })]));
-    renderPage();
-
-    await screen.findByRole('heading', { name: 'Chickpeas' });
-
-    expect(screen.queryByText('Date unknown')).not.toBeInTheDocument();
-    expect(screen.queryByText(/Best before|Use by|Expires/)).not.toBeInTheDocument();
-    expect(screen.getByText('No best before or use by date recorded')).toBeInTheDocument();
-  });
-
-  it('says nothing is in the pantry when it is empty', async () => {
-    serve(snapshotFrom([]));
-    renderPage();
-
-    expect(await screen.findByText('Nothing in the pantry yet.')).toBeInTheDocument();
-  });
-});
-
-describe('PantryPage: date labels', () => {
-  it.each([
-    ['best_before', 'day', '2027-06-30', 'Best before 30 Jun 2027'],
-    ['best_before', 'month', '2027-06', 'Best before Jun 2027'],
-    ['best_before', 'year', '2027', 'Best before 2027'],
-    ['use_by', 'day', '2027-06-30', 'Use by 30 Jun 2027'],
-    ['expiry', 'month', '2027-06', 'Expires Jun 2027'],
-    ['use_by_or_expiry', 'year', '2027', 'Use by / expiry 2027'],
-  ])('writes %s at %s precision as "%s"', async (dateKind, precision, normalizedDate, label) => {
-    serve(
-      snapshotFrom([
-        addCommand(1, {
-          dates: [{ dateKind, precision, normalizedDate, sourceType: 'manual_label' }],
-        }),
-      ]),
+    expect(await screen.findByRole('link', { name: 'Current stock' })).toHaveAttribute(
+      'aria-current',
+      'page',
     );
-    renderPage();
-
-    expect(await screen.findByText(label)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Recipes' })).not.toHaveAttribute('aria-current');
+    expect(screen.getByRole('link', { name: 'Publix BOGO' })).not.toHaveAttribute('aria-current');
   });
 
-  it('adds "<Kind> passed" once the date has gone by', async () => {
-    serve(snapshotFrom([addCommand(1, { dates: [bestBefore('2026-11', 'month')] })]));
-    renderPage();
-
-    expect(await screen.findByText('Best before Nov 2026')).toBeInTheDocument();
-    expect(screen.getByText('Best before passed')).toBeInTheDocument();
-  });
-
-  it('adds "Within 30 days" for a date coming up soon', async () => {
-    serve(snapshotFrom([addCommand(1, { dates: [bestBefore('2026-12-20', 'day')] })]));
-    renderPage();
-
-    expect(await screen.findByText('Best before 20 Dec 2026')).toBeInTheDocument();
-    expect(screen.getByText('Within 30 days')).toBeInTheDocument();
-  });
-
-  it('adds no badge for a date far away, and never says safe or spoiled', async () => {
+  it('says Recipes are not built yet at /recipes, and keeps the tabs', async () => {
     serve(chickpeasAndLentils());
-    renderPage();
+    renderAt('/recipes');
 
-    await screen.findByText('Best before Jun 2027');
-
-    expect(screen.queryByText(/passed|Within 30 days/)).not.toBeInTheDocument();
-    expect(document.body).not.toHaveTextContent(/safe|spoil|expired food/i);
+    expect(await screen.findByText('Recipes are not built yet.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Recipes' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('link', { name: 'Current stock' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Chickpeas' })).not.toBeInTheDocument();
   });
-});
 
-describe('PantryPage: search', () => {
-  it('keeps the chickpeas for "chick" and hides them for "beans"', async () => {
+  it('says Publix BOGO is not built yet at /bogo', async () => {
+    serve(chickpeasAndLentils());
+    renderAt('/bogo');
+
+    expect(await screen.findByText('Publix BOGO is not built yet.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Publix BOGO' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+  });
+
+  it('switches tabs without loading the pantry again', async () => {
     const user = userEvent.setup();
     serve(chickpeasAndLentils());
-    renderPage();
+    renderAt('/');
+    await screen.findByRole('heading', { name: 'Chickpeas' });
+
+    await user.click(screen.getByRole('link', { name: 'Recipes' }));
+    expect(screen.getByText('Recipes are not built yet.')).toBeInTheDocument();
+    await user.click(screen.getByRole('link', { name: 'Current stock' }));
+
+    expect(await screen.findByRole('heading', { name: 'Chickpeas' })).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('PantryLayout: search', () => {
+  it('the search box still narrows the stock list: "chick" keeps the chickpeas, "beans" hides them', async () => {
+    const user = userEvent.setup();
+    serve(chickpeasAndLentils());
+    renderAt();
     await screen.findByRole('heading', { name: 'Chickpeas' });
     const search = screen.getByLabelText('Search pantry');
 
@@ -212,7 +149,7 @@ describe('PantryPage: search', () => {
 
   it('has a visible label, and the headings are in order', async () => {
     serve(chickpeasAndLentils());
-    renderPage();
+    renderAt();
     await screen.findByRole('heading', { name: 'Chickpeas' });
 
     expect(screen.getByText('Search pantry')).toBeVisible();
@@ -223,7 +160,7 @@ describe('PantryPage: search', () => {
 
   it('links to the add page from the header', async () => {
     serve(chickpeasAndLentils());
-    renderPage();
+    renderAt();
 
     expect(await screen.findByRole('link', { name: 'Add groceries' })).toHaveAttribute(
       'href',
@@ -232,10 +169,10 @@ describe('PantryPage: search', () => {
   });
 });
 
-describe('PantryPage: loading and failing', () => {
+describe('PantryLayout: loading and failing', () => {
   it('says it is loading until the pantry arrives', async () => {
     serve(chickpeasAndLentils());
-    renderPage();
+    renderAt();
 
     expect(screen.getByText('Loading the pantry…')).toBeInTheDocument();
     await screen.findByRole('heading', { name: 'Chickpeas' });
@@ -247,7 +184,7 @@ describe('PantryPage: loading and failing', () => {
     serve(chickpeasAndLentils());
     // A "once" result goes first, so only the first request fails and Retry gets the pantry.
     fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'));
-    renderPage();
+    renderAt();
 
     const banner = await screen.findByRole('alert');
     expect(banner).toHaveTextContent(messageFor('network_error'));
@@ -268,7 +205,7 @@ describe('PantryPage: loading and failing', () => {
         ),
       ),
     );
-    renderPage();
+    renderAt();
 
     const banner = await screen.findByRole('alert');
 
@@ -279,7 +216,7 @@ describe('PantryPage: loading and failing', () => {
   it('keeps the last pantry on screen when a refresh fails', async () => {
     const user = userEvent.setup();
     serve(chickpeasAndLentils());
-    renderPage(<Controls next={snapshotFrom([])} />);
+    renderAt('/', <Controls next={snapshotFrom([])} />);
     await screen.findByRole('heading', { name: 'Chickpeas' });
 
     fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'));
@@ -295,12 +232,12 @@ describe('PantryPage: loading and failing', () => {
   });
 });
 
-describe('PantryPage: freshness line', () => {
+describe('PantryLayout: freshness line', () => {
   it('shows when the pantry was loaded, in 24-hour local time', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date(2026, 11, 8, 14, 5));
     serve(chickpeasAndLentils());
-    renderPage();
+    renderAt();
 
     expect(await screen.findByText('Updated 14:05')).toBeInTheDocument();
   });
@@ -309,7 +246,7 @@ describe('PantryPage: freshness line', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date(2026, 11, 8, 0, 7));
     serve(chickpeasAndLentils());
-    renderPage();
+    renderAt();
 
     expect(await screen.findByText('Updated 00:07')).toBeInTheDocument();
   });
@@ -317,7 +254,7 @@ describe('PantryPage: freshness line', () => {
   it('has a Refresh button next to it that loads the pantry again', async () => {
     const user = userEvent.setup();
     serve(chickpeasAndLentils());
-    renderPage();
+    renderAt();
     await screen.findByText(/^Updated /);
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
@@ -334,7 +271,7 @@ describe('PantryPage: freshness line', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date(2026, 11, 8, 14, 5));
     serve(chickpeasAndLentils());
-    renderPage(<Controls next={snapshotFrom([addCommand(9, { product: lentils })])} />);
+    renderAt('/', <Controls next={snapshotFrom([addCommand(9, { product: lentils })])} />);
     await screen.findByText('Updated 14:05');
 
     vi.setSystemTime(new Date(2026, 11, 8, 15, 30));

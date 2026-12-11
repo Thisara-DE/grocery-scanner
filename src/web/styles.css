@@ -263,6 +263,47 @@ input[aria-invalid='true'] {
   font-size: 0.875rem;
 }
 
+/* The tab bar. Each tab keeps the touch height; the current one is told apart by an underline
+   in the accent colour (3:1 or more against the page in both themes) and darker, bolder text,
+   so it never relies on colour alone. */
+.tabs {
+  display: flex;
+  margin-bottom: 1.25rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.tabs a {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--touch-target);
+  padding: 0 0.75rem;
+  /* The underline sits on top of the bar's own border line. */
+  margin-bottom: -1px;
+  border-bottom: 3px solid transparent;
+  color: var(--muted);
+  font-weight: 600;
+  text-align: center;
+  text-decoration: none;
+}
+
+.tabs a[aria-current='page'] {
+  border-bottom-color: var(--accent);
+  color: var(--text);
+}
+
+@media (hover: hover) {
+  .tabs a:hover {
+    color: var(--text);
+  }
+}
+
+/* Drawn inside the tab: outside, the ring would cover the underline and the next tab. */
+.tabs a:focus-visible {
+  outline-offset: -3px;
+}
+
 .banner {
   display: flex;
   flex-wrap: wrap;

@@ -1,14 +1,14 @@
-// The home page: what is in the pantry, grouped by product, with a search box.
+// The Current stock tab: what is in the pantry, grouped by product.
 // The list is built here in the browser from the snapshot, using the same domain code as the server.
 
-import { useId, useMemo, useState } from 'react';
+import { useId, useMemo } from 'react';
 import { Link } from 'react-router';
 import type { PantryState } from '../../domain/records';
 import { buildPantryView, searchPantry, type PantryRow } from '../../domain/view';
 import type { PantrySnapshot } from '../../server/service';
-import { dateLabel, LOCALE, statusBadge } from '../dates';
-import { messageFor } from '../messages';
+import { dateLabel, statusBadge } from '../dates';
 import { usePantry } from '../usePantry';
+import { usePantryOutlet } from './PantryLayout';
 
 interface ProductGroup {
   productId: string;
@@ -42,15 +42,6 @@ function groupByProduct(rows: PantryRow[]): ProductGroup[] {
 function rowsFrom(snapshot: PantrySnapshot): PantryRow[] {
   const state: PantryState = { ...snapshot, attributes: [], operations: [] };
   return buildPantryView(state, snapshot.today);
-}
-
-/** '14:05': 24-hour local time. `h23` keeps midnight as 00 (some locales write 24). */
-function formatTime(date: Date): string {
-  return new Intl.DateTimeFormat(LOCALE, {
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-  }).format(date);
 }
 
 function StockRow({ row }: { row: PantryRow }) {
@@ -96,63 +87,19 @@ function ProductBlock({ group }: { group: ProductGroup }) {
   );
 }
 
-export function PantryPage() {
-  const { snapshot, status, loadedAt, errorCode, refresh } = usePantry();
-  const [query, setQuery] = useState('');
-  const searchId = useId();
+export function CurrentStockTab() {
+  const { snapshot } = usePantry();
+  const { query } = usePantryOutlet();
 
   const allRows = useMemo(() => (snapshot === null ? [] : rowsFrom(snapshot)), [snapshot]);
   const groups = useMemo(() => groupByProduct(searchPantry(allRows, query)), [allRows, query]);
 
-  return (
-    <>
-      <header className="page-header">
-        <h1>Pantry</h1>
-        <Link className="button" to="/add">
-          Add groceries
-        </Link>
-      </header>
-
-      {status === 'error' && (
-        <div className="banner" role="alert">
-          <p>{messageFor(errorCode ?? '')}</p>
-          <button type="button" onClick={() => void refresh()}>
-            Retry
-          </button>
-        </div>
-      )}
-
-      {snapshot === null ? (
-        status === 'loading' && <p role="status">Loading the pantry…</p>
-      ) : (
-        <>
-          <div className="search">
-            <label htmlFor={searchId}>Search pantry</label>
-            <input
-              id={searchId}
-              type="search"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-            />
-          </div>
-          {loadedAt !== null && (
-            <p className="freshness">
-              <span>Updated {formatTime(loadedAt)}</span>{' '}
-              <button type="button" className="secondary" onClick={() => void refresh()}>
-                Refresh
-              </button>
-            </p>
-          )}
-
-          {groups.length > 0 ? (
-            groups.map((group) => <ProductBlock key={group.productId} group={group} />)
-          ) : allRows.length === 0 ? (
-            <p>Nothing in the pantry yet.</p>
-          ) : (
-            <p>Nothing matches “{query.trim()}”.</p>
-          )}
-        </>
-      )}
-    </>
+  if (groups.length > 0) {
+    return groups.map((group) => <ProductBlock key={group.productId} group={group} />);
+  }
+  return allRows.length === 0 ? (
+    <p>Nothing in the pantry yet.</p>
+  ) : (
+    <p>Nothing matches “{query.trim()}”.</p>
   );
 }

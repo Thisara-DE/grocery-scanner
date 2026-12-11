@@ -43,6 +43,17 @@ describe('App routes', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Pantry' })).toBeInTheDocument();
   });
 
+  it.each([
+    ['/recipes', 'Recipes are not built yet.'],
+    ['/bogo', 'Publix BOGO is not built yet.'],
+  ])("shows the pantry tabs, with this tab's own page, at %s", async (path, copy) => {
+    renderAt(path);
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Pantry' })).toBeInTheDocument();
+    expect(await screen.findByText(copy)).toBeInTheDocument();
+    expect(screen.getByRole('navigation', { name: 'Pantry sections' })).toBeInTheDocument();
+  });
+
   it('shows the add-groceries page at /add', async () => {
     renderAt('/add');
 
