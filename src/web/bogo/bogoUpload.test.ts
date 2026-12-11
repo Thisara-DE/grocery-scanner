@@ -82,6 +82,13 @@ describe('uploadReducer: the way through', () => {
     for (const step of steps) expect(run(step, { type: 'cancelled' })).toEqual(IDLE);
   });
 
+  it('refuses files at once, before the question or any reading', () => {
+    expect(run(IDLE, { type: 'refused', code: 'unsupported_file' })).toEqual({
+      step: 'refused',
+      code: 'unsupported_file',
+    });
+  });
+
   it('refuses a file before the reading starts', () => {
     const state = run({ step: 'preparing' }, { type: 'refused', code: 'unsupported_file' });
     expect(state).toEqual({ step: 'refused', code: 'unsupported_file' });
@@ -125,7 +132,15 @@ describe('uploadReducer: pages that fail', () => {
 
     const retrying = run(summary, { type: 'retry_started', page: 7 });
 
-    expect(retrying).toEqual({ step: 'reading', total: 8, done: 7, itemCount: 40, failed: [] });
+    expect(retrying).toEqual({
+      step: 'reading',
+      total: 8,
+      done: 7,
+      itemCount: 40,
+      failed: [],
+      // What the person had typed travels with the retry.
+      draft: draftFrom(summaryOf()),
+    });
   });
 
   it('remembers a page that has no try left, through the retry and the summary', () => {
@@ -229,6 +244,49 @@ describe('uploadReducer: the summary draft', () => {
     });
     expect(state).toMatchObject({ step: 'summary', draft: edited });
     expect(state).not.toHaveProperty('problem');
+  });
+});
+
+describe('uploadReducer: the draft through a retry', () => {
+  const typed = { storeName: 'Newnan', validFrom: '2026-12-10', validTo: '2026-12-16' };
+  const summary = (draft: typeof typed): SummaryState => ({
+    step: 'summary',
+    total: 3,
+    failed: [3],
+    summary: summaryOf({ pagesRead: [1, 2], itemCount: 5 }),
+    draft,
+  });
+
+  it('keeps the edits when the reading finishes again', () => {
+    const state = run(
+      summary(typed),
+      { type: 'retry_started', page: 3 },
+      { type: 'reading_finished', summary: dated },
+    );
+    expect(state).toMatchObject({ step: 'summary', draft: typed });
+  });
+
+  it('fills a field left empty from what the retried page showed', () => {
+    const state = run(
+      summary({ storeName: '', validFrom: '2026-12-10', validTo: '' }),
+      { type: 'retry_started', page: 3 },
+      { type: 'reading_finished', summary: dated },
+    );
+    expect(state).toMatchObject({
+      draft: { storeName: 'Coweta Crossroads', validFrom: '2026-12-10', validTo: '2026-12-15' },
+    });
+  });
+
+  it('keeps the edits through a stop and a resume', () => {
+    const progress = { total: 3, done: 2, itemCount: 5, failed: [] };
+    const state = run(
+      summary(typed),
+      { type: 'retry_started', page: 3 },
+      { type: 'stopped', reason: 'network_error' },
+      { type: 'resumed', progress },
+      { type: 'reading_finished', summary: dated },
+    );
+    expect(state).toMatchObject({ step: 'summary', draft: typed });
   });
 });
 

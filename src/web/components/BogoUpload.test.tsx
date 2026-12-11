@@ -293,3 +293,40 @@ describe('BogoUpload: the whole way', () => {
     expect(api.startBogoReading).not.toHaveBeenCalled();
   });
 });
+
+describe('BogoUploadView: focus and names', () => {
+  const draw = (state: UploadState) => <BogoUploadView upload={controls(state)} />;
+
+  it('moves focus to the heading of the Replace question, the summary and a stopped state', () => {
+    const { rerender } = render(draw({ step: 'idle' }));
+
+    rerender(draw({ step: 'confirm_replace', notBought: 3 }));
+    expect(screen.getByRole('heading', { name: 'Replace the current ad?' })).toHaveFocus();
+
+    rerender(draw({ step: 'reading', total: 3, done: 1, itemCount: 2, failed: [] }));
+    rerender(draw(summaryState()));
+    expect(screen.getByRole('heading', { name: 'Found 34 BOGO items' })).toHaveFocus();
+
+    rerender(draw({ step: 'stopped', reason: 'network_error' }));
+    expect(screen.getByRole('heading', { name: 'Reading stopped' })).toHaveFocus();
+  });
+
+  it('names the Replace question as a region', () => {
+    render(draw({ step: 'confirm_replace', notBought: 3 }));
+    expect(screen.getByRole('region', { name: 'Replace the current ad?' })).toBeInTheDocument();
+  });
+
+  it('puts focus back on the Upload weekly ad button when the upload ends', () => {
+    const { rerender } = render(draw({ step: 'saving' }));
+    expect(document.body).toHaveFocus();
+
+    rerender(draw({ step: 'idle' }));
+
+    expect(screen.getByRole('button', { name: 'Upload weekly ad' })).toHaveFocus();
+  });
+
+  it('does not take focus when the page opens with nothing under way', () => {
+    render(draw({ step: 'idle' }));
+    expect(screen.getByRole('button', { name: 'Upload weekly ad' })).not.toHaveFocus();
+  });
+});

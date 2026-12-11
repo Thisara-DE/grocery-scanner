@@ -281,6 +281,23 @@ describe('the BOGO calls', () => {
     expect(new Headers(init?.headers).get('Content-Type')).toBe('image/jpeg');
   });
 
+  it('sendBogoPage hands an abort signal to fetch, and an abort reads as network_error', async () => {
+    fetchMock.mockImplementation(
+      (_url, init) =>
+        new Promise((_resolve, reject) =>
+          init?.signal?.addEventListener('abort', () =>
+            reject(new DOMException('aborted', 'AbortError')),
+          ),
+        ),
+    );
+    const controller = new AbortController();
+
+    const failure = rejection(sendBogoPage('rd_1', 1, new Blob(['x']), controller.signal));
+    controller.abort();
+
+    expect((await failure).code).toBe('network_error');
+  });
+
   it('finishBogoReading posts the details as JSON', async () => {
     fetchMock.mockResolvedValue(jsonResponse(state));
     const details = { validFrom: '2026-12-09', validTo: '2026-12-15', storeName: 'Coweta' };

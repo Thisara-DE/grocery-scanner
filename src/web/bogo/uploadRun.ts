@@ -5,7 +5,8 @@
 // Rules the sending keeps:
 //  - At most 3 pages are out at once, and a page is never sent twice at the same time (the server
 //    counts tries per call, so two calls for one page could slip past the limit of 3).
-//  - A page is drawn only when its turn comes, and its JPEG is kept for resends.
+//  - A page is drawn only when its turn comes; its JPEG is kept only within one send (for its
+//    resends), and drawn again if the page is sent again later.
 
 import type { ReadingSummary } from '../../server/bogo-readings';
 import { ApiError, sendBogoPage } from '../api';
@@ -17,12 +18,13 @@ const PAGES_AT_ONCE = 3;
 const NETWORK_RETRY_MS = 2_000;
 const NETWORK_ATTEMPTS = 3;
 /**
- * The server allows 3 tries a page. A page is sent at most twice on its own (the first send and one
- * retry), which leaves the third try for the person's Try again.
+ * The server allows 3 tries a page. A page is sent on its own until it has failed twice (the first
+ * send and one retry), which leaves the third try for the person's Try again.
  */
-const AUTOMATIC_SENDS = 2;
-/** Try again is the page's last try, and it is sent once. */
-const MANUAL_SENDS = 1;
+const AUTOMATIC_FAILURES = 2;
+const MANUAL_FAILURES = 3;
+/** A send that has had no answer after this long is given up, like a lost connection. */
+const SEND_TIMEOUT_MS = 120_000;
 
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -35,6 +37,11 @@ export class UploadRun {
   private readonly retried = new Set<number>();
   /** Failed pages with no try left. */
   private readonly spent = new Set<number>();
+  /**
+   * How many times the server answered page_failed for each page. Kept on the run, not on one
+   * send, so a stop and a resume cannot start the count again and spend the person's last try.
+   */
+  private readonly pageFailures = new Map<number, number>();
   private halted = false;
   private live = true;
   /** The answer that knows the most pages read; answers can arrive out of order. */
@@ -138,6 +145,17 @@ export class UploadRun {
     this.report({ type: 'page_failed', page, final });
   }
 
+  /** One request for the page, given up after SEND_TIMEOUT_MS: it then fails as a network_error. */
+  private async sendWithLimit(page: number, jpeg: Blob): Promise<ReadingSummary> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), SEND_TIMEOUT_MS);
+    try {
+      return await sendBogoPage(this.readingId, page, jpeg, controller.signal);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   private async send(page: number) {
     try {
       let jpeg: Blob;
@@ -149,20 +167,23 @@ export class UploadRun {
         return;
       }
 
-      // Failures the server counted for this send of the page (a lost connection is not one).
-      const allowed = this.retried.has(page) ? MANUAL_SENDS : AUTOMATIC_SENDS;
-      let failures = 0;
       let networkFailures = 0;
       while (this.live && !this.halted) {
         try {
-          const summary = await sendBogoPage(this.readingId, page, jpeg);
+          const summary = await this.sendWithLimit(page, jpeg);
           this.failed.delete(page);
+          this.pageFailures.delete(page);
           if (summary.pagesRead.length >= this.latest.pagesRead.length) this.latest = summary;
           this.report({ type: 'page_read', summary: this.latest });
           return;
         } catch (error) {
           const code = error instanceof ApiError ? error.code : 'unexpected_response';
-          if (code === 'page_failed' && (failures += 1) < allowed) continue;
+          if (code === 'page_failed') {
+            const failures = (this.pageFailures.get(page) ?? 0) + 1;
+            this.pageFailures.set(page, failures);
+            const allowed = this.retried.has(page) ? MANUAL_FAILURES : AUTOMATIC_FAILURES;
+            if (failures < allowed) continue;
+          }
           if (code === 'network_error') {
             networkFailures += 1;
             if (networkFailures >= NETWORK_ATTEMPTS) return this.halt('network_error');

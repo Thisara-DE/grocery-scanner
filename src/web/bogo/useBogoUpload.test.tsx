@@ -70,7 +70,7 @@ beforeEach(() => {
   startBogoReading.mockReset().mockResolvedValue(summary());
   finishBogoReading.mockReset().mockResolvedValue(bogoState(bogoAd(['Publix Hummus'])));
   sendBogoPage.mockReset().mockImplementation(
-    (_readingId, page) =>
+    (_readingId, page, _jpeg, signal) =>
       new Promise<ReadingSummary>((resolve, reject) => {
         if (open.has(page)) sentTwiceAtOnce.push(page);
         open.add(page);
@@ -90,6 +90,8 @@ beforeEach(() => {
             reject(new ApiError(code, code));
           },
         };
+        // A real fetch rejects when it is aborted, and api.ts turns that into network_error.
+        signal?.addEventListener('abort', () => call.fail('network_error'));
         calls.push(call);
       }),
   );
@@ -511,5 +513,156 @@ describe('useBogoUpload: saving', () => {
       view.result.current.saveWithout(2);
     });
     expect(view.result.current.state).toMatchObject({ step: 'summary', failed: [] });
+  });
+});
+
+describe('useBogoUpload: the time limit on a page', () => {
+  it('gives up on a send that hangs after 120 seconds and treats it as a lost connection', async () => {
+    pageCount = 1;
+    vi.useFakeTimers();
+    const view = setup();
+    // The PDF is read from memory here: a real file read would wait on the fake clock.
+    const quick = Object.assign(new File(['%PDF'], 'ad.pdf', { type: 'application/pdf' }), {
+      arrayBuffer: () => Promise.resolve(new ArrayBuffer(4)),
+    });
+    await act(async () => {
+      view.result.current.choose([quick]);
+    });
+    await act(async () => vi.advanceTimersByTimeAsync(0));
+    expect(calls).toHaveLength(1);
+
+    // The fetch never answers. Just short of the limit it is still waiting.
+    await act(async () => vi.advanceTimersByTimeAsync(119_000));
+    expect(unanswered()).toHaveLength(1);
+    // At 120 s it is aborted; 2 s later the page is sent again.
+    await act(async () => vi.advanceTimersByTimeAsync(1_000));
+    expect(unanswered()).toHaveLength(0);
+    await act(async () => vi.advanceTimersByTimeAsync(2_000));
+    expect(calls).toHaveLength(2);
+
+    // The second and third sends hang too: the upload stops, with Try again on offer.
+    await act(async () => vi.advanceTimersByTimeAsync(122_000));
+    expect(calls).toHaveLength(3);
+    await act(async () => vi.advanceTimersByTimeAsync(120_000));
+    expect(view.result.current.state).toEqual({ step: 'stopped', reason: 'network_error' });
+    expect(calls).toHaveLength(3);
+  });
+});
+
+describe('useBogoUpload: checking the files before asking', () => {
+  it('refuses a Word file at once, with items to buy, and never shows the Replace question', async () => {
+    const view = setup(3);
+    await choose(view, [docx]);
+
+    expect(view.result.current.state).toEqual({ step: 'refused', code: 'unsupported_file' });
+    expect(startBogoReading).not.toHaveBeenCalled();
+  });
+
+  it('refuses more than 40 files at once', async () => {
+    const view = setup(3);
+    const shots = Array.from(
+      { length: 41 },
+      (_, i) => new File(['x'], `s${i}.png`, { type: 'image/png' }),
+    );
+    await choose(view, shots);
+
+    expect(view.result.current.state).toEqual({ step: 'refused', code: 'too_many_pages' });
+  });
+});
+
+describe('useBogoUpload: a quick Cancel', () => {
+  it('starts no reading on the server when Cancel comes while the pages are being prepared', async () => {
+    let finishOpening: (pdf: pdfReader.OpenPdf) => void = () => {};
+    openPdf.mockImplementationOnce(
+      () => new Promise<pdfReader.OpenPdf>((resolve) => (finishOpening = resolve)),
+    );
+    const view = setup();
+    await choose(view);
+    await waitFor(() => expect(openPdf).toHaveBeenCalled());
+
+    await act(async () => {
+      view.result.current.cancel();
+    });
+    await act(async () => {
+      finishOpening({
+        pageCount: 2,
+        renderPage: () => Promise.reject(new Error('no')),
+        close: closePdf,
+      });
+    });
+
+    expect(startBogoReading).not.toHaveBeenCalled();
+    expect(closePdf).toHaveBeenCalledTimes(1);
+    expect(view.result.current.state).toEqual({ step: 'idle' });
+  });
+});
+
+describe('useBogoUpload: a page that failed before a stop', () => {
+  it('gets at most one more automatic send after a resume, so the third try is left for the person', async () => {
+    pageCount = 3;
+    const view = setup();
+    await choose(view);
+    await waitFor(() => expect(unanswered()).toHaveLength(3));
+    // Page 2 stops the reading first; then page 1 answers page_failed and is left unsent.
+    await act(async () =>
+      unanswered()
+        .find((call) => call.page === 2)
+        ?.fail('claude_unavailable'),
+    );
+    await act(async () =>
+      unanswered()
+        .find((call) => call.page === 1)
+        ?.fail('page_failed'),
+    );
+    await act(async () =>
+      unanswered()
+        .find((call) => call.page === 3)
+        ?.ok(),
+    );
+    await waitFor(() => expect(view.result.current.state.step).toBe('stopped'));
+    expect(calls.filter((call) => call.page === 1)).toHaveLength(1);
+
+    await act(async () => {
+      view.result.current.resume();
+    });
+    await waitFor(() => expect(unanswered().some((call) => call.page === 1)).toBe(true));
+    await act(async () =>
+      unanswered()
+        .find((call) => call.page === 1)
+        ?.fail('page_failed'),
+    );
+    await act(async () =>
+      unanswered()
+        .find((call) => call.page === 2)
+        ?.ok(),
+    );
+    await waitFor(() => expect(view.result.current.state.step).toBe('summary'));
+
+    // Two sends of page 1 in all (one before the stop, one after), then it is listed with its
+    // third try still to come.
+    expect(calls.filter((call) => call.page === 1)).toHaveLength(2);
+    expect(view.result.current.state).toMatchObject({ failed: [1] });
+    expect(view.result.current.state).not.toHaveProperty('noRetry');
+  });
+});
+
+describe('useBogoUpload: the draft through a retry', () => {
+  it('keeps what the person typed when Try again finishes the reading again', async () => {
+    pageCount = 2;
+    const view = setup();
+    await pageTwoFailsTwice(view);
+    const edited = { storeName: 'Newnan', validFrom: '2026-12-10', validTo: '2026-12-16' };
+    await act(async () => {
+      view.result.current.setDraft(edited);
+    });
+
+    await act(async () => {
+      view.result.current.retryPage(2);
+    });
+    await waitFor(() => expect(unanswered()).toHaveLength(1));
+    await act(async () => unanswered()[0]?.ok());
+    await waitFor(() => expect(view.result.current.state.step).toBe('summary'));
+
+    expect(view.result.current.state).toMatchObject({ failed: [], draft: edited });
   });
 });

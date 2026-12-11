@@ -109,15 +109,24 @@ function pdfPageSource(
   };
 }
 
+/**
+ * The checks that need no reading of the files: every file is a PDF or a picture, and there are
+ * not more files than pages allowed (each file is at least one page). Throws an UploadInputError.
+ */
+export function checkFiles(files: readonly File[]): void {
+  if (files.some((file) => !isPdf(file) && !isImage(file))) {
+    throw new UploadInputError('unsupported_file');
+  }
+  if (files.length > BOGO_LIMITS.pagesPerReading) throw new UploadInputError('too_many_pages');
+}
+
 /** PDFs become their pages; images are kept in the order picked. Nothing is rendered yet. */
 export async function pageSourcesFrom(
   files: readonly File[],
   open: (data: ArrayBuffer) => Promise<OpenPdf>,
 ): Promise<PageSource[]> {
   // Refuse a file that is neither before opening any of the others.
-  if (files.some((file) => !isPdf(file) && !isImage(file))) {
-    throw new UploadInputError('unsupported_file');
-  }
+  checkFiles(files);
 
   const sources: PageSource[] = [];
   const opened: OpenPdf[] = [];

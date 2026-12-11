@@ -2,7 +2,7 @@
 // current ad, watch the reading, then check the store and dates and Save. The steps and what moves
 // between them live in bogo/bogoUpload.ts and bogo/useBogoUpload.ts; this file only draws them.
 
-import { useRef, type ReactNode } from 'react';
+import { useEffect, useId, useRef, type ReactNode, type RefObject } from 'react';
 import type { BogoState } from '../../server/bogo-routes';
 import { draftIsValid } from '../bogo/bogoUpload';
 import { useBogoUpload, type BogoUploadControls } from '../bogo/useBogoUpload';
@@ -19,6 +19,24 @@ export function BogoUpload(props: { notBought: number; onSaved: (state: BogoStat
 export function BogoUploadView({ upload }: { upload: BogoUploadControls }) {
   const { state } = upload;
   const fileInput = useRef<HTMLInputElement>(null);
+  const uploadButton = useRef<HTMLButtonElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const { step } = state;
+  const wasIdle = useRef(step === 'idle');
+
+  // A change of step is announced by moving focus to the new panel's heading: a person using a
+  // screen reader or the keyboard would otherwise stay on a button that is gone.
+  useEffect(() => {
+    if (step === 'confirm_replace' || step === 'summary' || step === 'stopped') {
+      heading.current?.focus();
+    }
+  }, [step]);
+
+  // When the upload ends (saved, cancelled, closed) focus goes back to where it began.
+  useEffect(() => {
+    if (step === 'idle' && !wasIdle.current) uploadButton.current?.focus();
+    wasIdle.current = step === 'idle';
+  }, [step]);
 
   const cancel = (label = 'Cancel') => (
     <button type="button" className="secondary" onClick={upload.cancel}>
@@ -26,10 +44,10 @@ export function BogoUploadView({ upload }: { upload: BogoUploadControls }) {
     </button>
   );
 
-  if (state.step === 'idle') {
+  if (step === 'idle') {
     return (
       <div className="bogo-upload">
-        <button type="button" onClick={() => fileInput.current?.click()}>
+        <button type="button" ref={uploadButton} onClick={() => fileInput.current?.click()}>
           Upload weekly ad
         </button>
         {/* Hidden: the button above opens it. A PDF, or photos of the pages in order. */}
@@ -54,7 +72,7 @@ export function BogoUploadView({ upload }: { upload: BogoUploadControls }) {
   return (
     <div className="bogo-upload bogo-upload-open">
       <div className="bogo-panel">
-        <Step upload={upload} cancel={cancel} />
+        <Step upload={upload} cancel={cancel} heading={heading} />
       </div>
     </div>
   );
@@ -63,16 +81,23 @@ export function BogoUploadView({ upload }: { upload: BogoUploadControls }) {
 function Step({
   upload,
   cancel,
+  heading,
 }: {
   upload: BogoUploadControls;
   cancel: (label?: string) => ReactNode;
+  /** The heading to focus when this step opens, for the steps that have one. */
+  heading: RefObject<HTMLHeadingElement | null>;
 }) {
   const { state } = upload;
+  const questionId = useId();
 
   switch (state.step) {
     case 'confirm_replace':
       return (
-        <>
+        <section aria-labelledby={questionId}>
+          <h2 id={questionId} ref={heading} tabIndex={-1}>
+            Replace the current ad?
+          </h2>
           <p>
             This replaces the current ad and its To buy list.{' '}
             {state.notBought === 1 ? '1 item is' : `${state.notBought} items are`} not bought yet.
@@ -83,7 +108,7 @@ function Step({
             </button>
             {cancel('Keep the current ad')}
           </div>
-        </>
+        </section>
       );
 
     case 'preparing':
@@ -111,6 +136,9 @@ function Step({
     case 'stopped':
       return (
         <>
+          <h2 ref={heading} tabIndex={-1}>
+            Reading stopped
+          </h2>
           <p role="alert">{messageFor(state.reason)}</p>
           <div className="bogo-buttons">
             {state.reason === 'reading_gone' ? (
@@ -132,6 +160,7 @@ function Step({
       const none = summary.itemCount === 0;
       return (
         <>
+          <h2 ref={heading} tabIndex={-1}>{`Found ${items(summary.itemCount)}`}</h2>
           {failed.length > 0 && (
             <ul className="bogo-list">
               {failed.map((page) => (
@@ -167,7 +196,6 @@ function Step({
             <p>{messageFor('no_items')}</p>
           ) : (
             <>
-              <h2>{`Found ${items(summary.itemCount)}`}</h2>
               <TextField
                 label="Store"
                 value={draft.storeName}

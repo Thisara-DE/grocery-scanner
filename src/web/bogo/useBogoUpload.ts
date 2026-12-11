@@ -9,7 +9,7 @@ import { useEffect, useReducer, useRef } from 'react';
 import type { BogoState } from '../../server/bogo-routes';
 import { ApiError, finishBogoReading, startBogoReading } from '../api';
 import { draftIsValid, uploadReducer, type Draft, type UploadState } from './bogoUpload';
-import { pageSourcesFrom, UploadInputError, type PageSource } from './pageSources';
+import { checkFiles, pageSourcesFrom, UploadInputError, type PageSource } from './pageSources';
 import { UploadRun } from './uploadRun';
 
 /** pdf.js is large: it is fetched only when a PDF is picked. */
@@ -53,6 +53,8 @@ export function useBogoUpload(options: {
     let sources: PageSource[] = [];
     try {
       sources = await pageSourcesFrom(files, openPdf);
+      // Cancel may have come while the files were being read: then no reading is started.
+      if (generation.current !== mine) return sources.forEach((source) => source.release?.());
       const first = await startBogoReading();
       if (generation.current !== mine) return sources.forEach((source) => source.release?.());
       run.current = new UploadRun(sources, first, dispatch);
@@ -96,6 +98,13 @@ export function useBogoUpload(options: {
     state,
     choose(files) {
       if (state.step !== 'idle' || files.length === 0) return;
+      // A file that is not an ad is refused now, before the person is asked about replacing one.
+      try {
+        checkFiles(files);
+      } catch (error) {
+        if (error instanceof UploadInputError) dispatch({ type: 'refused', code: error.code });
+        return;
+      }
       picked.current = files;
       dispatch({ type: 'chosen', notBought: options.notBought });
       // With nothing to lose the upload starts at once; otherwise it waits for Replace.

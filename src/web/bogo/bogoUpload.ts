@@ -26,8 +26,10 @@ export type UploadState =
       failed: number[];
       /** Failed pages with no try left at the server: no Try again for them. */
       noRetry?: number[];
+      /** What the person typed in the summary before a page was tried again. */
+      draft?: Draft;
     }
-  | { step: 'stopped'; reason: StopReason }
+  | { step: 'stopped'; reason: StopReason; draft?: Draft }
   | {
       step: 'summary';
       total: number;
@@ -82,6 +84,19 @@ const IDLE: UploadState = { step: 'idle' };
 const byNumber = (a: number, b: number) => a - b;
 
 /** The `noRetry` field, left out while the list is empty. */
+const draftField = (draft: Draft | undefined) => (draft ? { draft } : {});
+
+/** What the person typed wins; a field they left empty is filled from the pages. */
+function mergeDraft(typed: Draft | undefined, summary: ReadingSummary): Draft {
+  const fromPages = draftFrom(summary);
+  if (!typed) return fromPages;
+  return {
+    storeName: typed.storeName || fromPages.storeName,
+    validFrom: typed.validFrom || fromPages.validFrom,
+    validTo: typed.validTo || fromPages.validTo,
+  };
+}
+
 const noRetryField = (pages: number[] | undefined) => (pages?.length ? { noRetry: pages } : {});
 
 /** The store and the sale days the pages showed, or empty for the person to fill in. */
@@ -98,6 +113,8 @@ export function uploadReducer(state: UploadState, event: UploadEvent): UploadSta
 
   switch (state.step) {
     case 'idle':
+      // Files that are not an ad are refused before the question about replacing the ad.
+      if (event.type === 'refused') return { step: 'refused', code: event.code };
       if (event.type === 'chosen') {
         return event.notBought > 0
           ? { step: 'confirm_replace', notBought: event.notBought }
@@ -143,16 +160,18 @@ export function uploadReducer(state: UploadState, event: UploadEvent): UploadSta
             failed: state.failed,
             ...noRetryField(state.noRetry),
             summary: event.summary,
-            draft: draftFrom(event.summary),
+            draft: mergeDraft(state.draft, event.summary),
           };
         case 'stopped':
-          return { step: 'stopped', reason: event.reason };
+          return { step: 'stopped', reason: event.reason, ...draftField(state.draft) };
         default:
           return state;
       }
 
     case 'stopped':
-      if (event.type === 'resumed') return { step: 'reading', ...event.progress };
+      if (event.type === 'resumed') {
+        return { step: 'reading', ...event.progress, ...draftField(state.draft) };
+      }
       return state;
 
     case 'summary':
@@ -165,6 +184,7 @@ export function uploadReducer(state: UploadState, event: UploadEvent): UploadSta
             itemCount: state.summary.itemCount,
             failed: state.failed.filter((page) => page !== event.page),
             ...noRetryField(state.noRetry),
+            draft: state.draft,
           };
         case 'page_dropped': {
           const { noRetry, ...rest } = state;

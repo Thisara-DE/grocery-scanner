@@ -166,11 +166,24 @@ export function startBogoReading(): Promise<ReadingSummary> {
   return request<ReadingSummary>('/api/bogo/readings', { method: 'POST' });
 }
 
-/** One page of the ad as a JPEG. The picture itself is the body, not JSON. */
-export function sendBogoPage(readingId: string, page: number, jpeg: Blob): Promise<ReadingSummary> {
+/**
+ * One page of the ad as a JPEG. The picture itself is the body, not JSON. Aborting `signal` ends the
+ * call as a network_error, like any other request that gets no answer.
+ */
+export function sendBogoPage(
+  readingId: string,
+  page: number,
+  jpeg: Blob,
+  signal?: AbortSignal,
+): Promise<ReadingSummary> {
   return request<ReadingSummary>(
     `/api/bogo/readings/${encodeURIComponent(readingId)}/pages/${page}`,
-    { method: 'PUT', headers: { 'Content-Type': 'image/jpeg' }, body: jpeg },
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': 'image/jpeg' },
+      body: jpeg,
+      signal: signal ?? null,
+    },
   );
 }
 
