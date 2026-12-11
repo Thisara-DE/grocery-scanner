@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { mergeFound } from '../domain/bogo';
-import { cannedPageReader } from './bogo-canned';
+import { cannedPageReader, cannedStockMatcher } from './bogo-canned';
 
 const JPEG = Buffer.from('not really a picture');
 const CONTEXT = { groups: [], today: '2026-12-10' };
@@ -41,5 +41,37 @@ describe('cannedPageReader', () => {
       const reading = await reader.read(JPEG, { page, ...CONTEXT });
       expect(reading.items).toEqual([]);
     }
+  });
+});
+
+describe('cannedStockMatcher', () => {
+  const product = (name: string) => ({ name, brand: '', variant: '', size: '' });
+
+  it('a product with the same name, in any case, is the same; another product ending in the last word is similar', async () => {
+    const matcher = cannedStockMatcher();
+    const items = [
+      { name: 'Garden Hummus', details: '10 oz' },
+      { name: 'Harbor Potato Chips', details: '' },
+      { name: 'Mill Road Spaghetti', details: '' },
+    ];
+    const products = [
+      product('garden hummus'), // 0: the same as item 0
+      product('Corner Hummus'), // 1: similar to item 0
+      product('Plain Chips'), // 2: similar to item 1
+      product('Harbor Potato Chips'), // 3: the same as item 1
+      product('Tomato Soup'), // 4: nothing
+    ];
+
+    await expect(matcher.match(items, products)).resolves.toEqual([
+      { item: 0, same: [0], similar: [1] },
+      { item: 1, same: [3], similar: [2] },
+    ]);
+  });
+
+  it('has no state: the same question gets the same answer', async () => {
+    const matcher = cannedStockMatcher();
+    const items = [{ name: 'Garden Hummus', details: '' }];
+    const products = [product('Garden Hummus')];
+    expect(await matcher.match(items, products)).toEqual(await matcher.match(items, products));
   });
 });

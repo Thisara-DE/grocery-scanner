@@ -58,3 +58,29 @@ export class BogoUnavailableError extends Error {
     this.name = 'BogoUnavailableError';
   }
 }
+
+/** One ad item as the matcher sees it: text only, never the picture. */
+export interface MatchItem {
+  name: string;
+  details: string;
+}
+
+/** One pantry product as the matcher sees it. `size` is "400 g" or '' when unknown. */
+export interface MatchProduct {
+  name: string;
+  brand: string;
+  variant: string;
+  size: string;
+}
+
+export interface StockMatcher {
+  /**
+   * Which products are the same as, or similar to, each item, as positions in the two lists given.
+   * Items with no match may be left out.
+   * @throws BogoCallFailedError | BogoUnavailableError
+   */
+  match(
+    items: readonly MatchItem[],
+    products: readonly MatchProduct[],
+  ): Promise<Array<{ item: number; same: number[]; similar: number[] }>>;
+}

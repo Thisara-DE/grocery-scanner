@@ -6,11 +6,12 @@ import { existsSync, readFileSync } from 'node:fs';
 import Anthropic from '@anthropic-ai/sdk';
 import { buildApp } from './app';
 import { devAllowedHostnames, devAuthenticator, signedOutAuthenticator } from './auth';
-import { cannedPageReader } from './bogo-canned';
+import { cannedPageReader, cannedStockMatcher } from './bogo-canned';
+import { BogoMatcher } from './bogo-matcher';
 import { BogoReadings } from './bogo-readings';
 import { BogoService } from './bogo-service';
 import { BogoFileStore } from './bogo-store';
-import { createClaudePageReader } from './claude-bogo';
+import { createClaudePageReader, createClaudeStockMatcher } from './claude-bogo';
 import { createClaudeClassifier } from './claude-classifier';
 import { bogoStartLine, ConfigError, loadConfig, sortingStartLine, type Config } from './config';
 import { FileStore } from './file-store';
@@ -145,6 +146,29 @@ async function main(): Promise<void> {
         newId: randomUUID,
       })
     : null;
+
+  // Matching the ad to the pantry is a helper too: with no key or no Claude the tab says "Stock not
+  // checked" and nothing else changes. It starts only when reading ads is on.
+  if (config.bogoReading) {
+    new BogoMatcher({
+      bogo: bogoService,
+      pantry: service,
+      matcher:
+        config.bogoReader === 'canned'
+          ? cannedStockMatcher()
+          : createClaudeStockMatcher({
+              // Its own client: the match call sets its own time limit, and no retries.
+              client: new Anthropic({
+                apiKey: config.anthropicApiKey,
+                timeout: 60_000,
+                maxRetries: 0,
+              }),
+              model: config.bogoModel,
+            }),
+      now: Date.now,
+      log: console.log,
+    }).start();
+  }
 
   // The built web app is optional: during `npm run dev` Vite serves it, so the server is API-only.
   const serveWeb = existsSync(config.webRoot);

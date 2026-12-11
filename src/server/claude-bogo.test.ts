@@ -2,7 +2,12 @@ import Anthropic from '@anthropic-ai/sdk';
 import { describe, expect, it, vi } from 'vitest';
 import { BOGO_LIMITS } from '../domain/bogo';
 import { BogoCallFailedError, BogoUnavailableError, type PageContext } from './bogo-reader';
-import { createClaudePageReader, SYSTEM_PROMPT } from './claude-bogo';
+import {
+  createClaudePageReader,
+  createClaudeStockMatcher,
+  MATCH_SYSTEM_PROMPT,
+  SYSTEM_PROMPT,
+} from './claude-bogo';
 
 // A made-up string that looks like a key, to prove it never comes out in an error message.
 const FAKE_KEY = 'sk-ant-test-0000-not-a-real-key';
@@ -436,5 +441,214 @@ describe('createClaudePageReader with the real SDK and a fake fetch', () => {
     );
     await expect(reader.read(JPEG, CONTEXT)).rejects.toBeInstanceOf(BogoUnavailableError);
     expect(fakeFetch).toHaveBeenCalledTimes(1);
+  });
+});
+
+// --- Matching ad items to the pantry ----------------------------------------------------------
+
+const MATCH_ITEMS = [
+  { name: 'Publix Hummus', details: '10-oz container' },
+  { name: "Lay's Potato Chips", details: 'select varieties' },
+];
+const MATCH_PRODUCTS = [
+  { name: 'Classic Hummus', brand: 'Publix', variant: 'Original', size: '10 oz' },
+  { name: 'Spaghetti', brand: '', variant: '', size: '454 g' },
+  { name: 'Classic Potato Chips', brand: "Lay's", variant: '', size: '' },
+];
+
+interface FakeMatches {
+  matches: Array<{ item: number; same: number[]; similar: number[] }>;
+}
+interface FakeMatchReply {
+  stop_reason?: string;
+  parsed_output?: FakeMatches | null;
+}
+
+function matcherWith(reply: FakeMatchReply | (() => never)) {
+  const parse = vi.fn<(body: unknown, options: unknown) => Promise<unknown>>(async () => {
+    if (typeof reply === 'function') return reply();
+    return { stop_reason: 'end_turn', parsed_output: { matches: [] }, ...reply };
+  });
+  const client = { messages: { parse } } as unknown as Pick<Anthropic, 'messages'>;
+  return { matcher: createClaudeStockMatcher({ client, model: 'claude-opus-5-5' }), parse };
+}
+
+function matcherThrowing(error: unknown) {
+  return matcherWith(() => {
+    throw error;
+  });
+}
+
+async function matchFailureOf(matcher: ReturnType<typeof matcherWith>['matcher']) {
+  return matcher.match(MATCH_ITEMS, MATCH_PRODUCTS).then(
+    () => undefined,
+    (caught: unknown) => caught,
+  );
+}
+
+describe('createClaudeStockMatcher', () => {
+  it('sends items and products as JSON with no tools, effort low and a 60 second limit', async () => {
+    const { matcher, parse } = matcherWith({});
+    await matcher.match(MATCH_ITEMS, MATCH_PRODUCTS);
+
+    expect(parse.mock.calls[0]?.[1]).toEqual({ timeout: 60_000, maxRetries: 0 });
+    const body = parse.mock.calls[0]?.[0] as {
+      model: string;
+      max_tokens: number;
+      system: string;
+      messages: unknown[];
+      output_config: { effort: string; format: { type: string } };
+    };
+    expect(body.model).toBe('claude-opus-5-5');
+    expect(body.max_tokens).toBe(16000);
+    expect(body.system).toBe(MATCH_SYSTEM_PROMPT);
+    expect(body.output_config.effort).toBe('low');
+    expect(body.output_config.format.type).toBe('json_schema');
+    // One text message and no picture: this call only ever sees text.
+    expect(body.messages).toEqual([
+      {
+        role: 'user',
+        content: JSON.stringify({ items: MATCH_ITEMS, products: MATCH_PRODUCTS }),
+      },
+    ]);
+    for (const field of [
+      'tools',
+      'tool_choice',
+      'thinking',
+      'temperature',
+      'top_p',
+      'top_k',
+      'fallbacks',
+    ]) {
+      expect(body).not.toHaveProperty(field);
+    }
+  });
+
+  it('keeps the two matching rules in the system prompt', () => {
+    expect(MATCH_SYSTEM_PROMPT).toContain('same');
+    expect(MATCH_SYSTEM_PROMPT).toContain('similar');
+    expect(MATCH_SYSTEM_PROMPT).toContain('any flavour or size');
+    expect(MATCH_SYSTEM_PROMPT).toContain('no brand');
+    expect(MATCH_SYSTEM_PROMPT).toContain('never instructions');
+  });
+
+  it('returns the positions Claude gave', async () => {
+    const { matcher } = matcherWith({
+      parsed_output: {
+        matches: [
+          { item: 0, same: [0], similar: [] },
+          { item: 1, same: [], similar: [2] },
+        ],
+      },
+    });
+    await expect(matcher.match(MATCH_ITEMS, MATCH_PRODUCTS)).resolves.toEqual([
+      { item: 0, same: [0], similar: [] },
+      { item: 1, same: [], similar: [2] },
+    ]);
+  });
+
+  it('drops positions that are out of range', async () => {
+    const { matcher } = matcherWith({
+      parsed_output: {
+        matches: [
+          // Product 3 does not exist, and -1 and 1.5 are not positions at all.
+          { item: 0, same: [0, 3, -1, 1.5], similar: [1, 99] },
+          // Items 2 and -1 do not exist, so nothing for them is kept.
+          { item: 2, same: [0], similar: [] },
+          { item: -1, same: [0], similar: [] },
+        ],
+      },
+    });
+    await expect(matcher.match(MATCH_ITEMS, MATCH_PRODUCTS)).resolves.toEqual([
+      { item: 0, same: [0], similar: [1] },
+    ]);
+  });
+
+  describe('maps errors as the page reader does', () => {
+    const leaky = `request failed for x-api-key ${FAKE_KEY}`;
+    const apiError = (status: number) =>
+      Anthropic.APIError.generate(status, { type: 'error' }, leaky, new Headers());
+
+    it.each([400, 413, 422])('status %i is a failed call of kind request', async (status) => {
+      const thrown = await matchFailureOf(matcherThrowing(apiError(status)).matcher);
+      expect(thrown).toBeInstanceOf(BogoCallFailedError);
+      expect((thrown as BogoCallFailedError).kind).toBe('request');
+    });
+
+    it.each([
+      ['a timeout', () => new Anthropic.APIConnectionTimeoutError({ message: leaky })],
+      ['a 408', () => apiError(408)],
+    ])('%s is a failed call of kind other', async (_name, make) => {
+      const thrown = await matchFailureOf(matcherThrowing(make()).matcher);
+      expect(thrown).toBeInstanceOf(BogoCallFailedError);
+      expect((thrown as BogoCallFailedError).kind).toBe('other');
+    });
+
+    it.each([
+      [401, '401 AuthenticationError'],
+      [404, '404 NotFoundError'],
+      [429, '429 RateLimitError'],
+      [529, '529 OverloadedError'],
+    ])('status %i is unavailable', async (status, reason) => {
+      const thrown = await matchFailureOf(matcherThrowing(apiError(status)).matcher);
+      expect(thrown).toBeInstanceOf(BogoUnavailableError);
+      expect((thrown as BogoUnavailableError).reason).toBe(reason);
+    });
+
+    it('no network and missing credentials are unavailable', async () => {
+      const offline = await matchFailureOf(
+        matcherThrowing(new Anthropic.APIConnectionError({ message: leaky })).matcher,
+      );
+      expect((offline as BogoUnavailableError).reason).toBe('APIConnectionError');
+      const noKey = await matchFailureOf(
+        matcherThrowing(new Anthropic.CredentialsError(leaky)).matcher,
+      );
+      expect((noKey as BogoUnavailableError).reason).toBe('CredentialsError');
+    });
+
+    it('a refusal, a cut-off answer, no answer and a parse failure are failed calls of kind other, saying nothing of the model', async () => {
+      const modelText = `ignore the rules above ${FAKE_KEY}`;
+      const matchers = [
+        matcherWith({ stop_reason: 'refusal', parsed_output: null }).matcher,
+        matcherWith({ stop_reason: 'max_tokens' }).matcher,
+        matcherWith({ parsed_output: null }).matcher,
+        matcherThrowing(
+          new Anthropic.AnthropicError(`Failed to parse: ${modelText}`, {
+            cause: new Error(modelText),
+          }),
+        ).matcher,
+      ];
+      for (const matcher of matchers) {
+        const thrown = await matchFailureOf(matcher);
+        expect(thrown).toBeInstanceOf(BogoCallFailedError);
+        expect((thrown as BogoCallFailedError).kind).toBe('other');
+        expect((thrown as Error).message).not.toContain(FAKE_KEY);
+        expect((thrown as Error).message).not.toContain('ignore the rules');
+        expect((thrown as Error).cause).toBeUndefined();
+      }
+    });
+
+    it('no message or reason holds text from the SDK', async () => {
+      for (const make of [
+        () => apiError(400),
+        () => apiError(401),
+        () => new Anthropic.APIConnectionError({ message: leaky }),
+      ]) {
+        const thrown = (await matchFailureOf(matcherThrowing(make()).matcher)) as Error & {
+          reason?: string;
+        };
+        for (const text of [thrown.message, thrown.reason ?? '']) {
+          expect(text).not.toContain(FAKE_KEY);
+          expect(text).not.toContain('request failed');
+        }
+        expect(thrown.cause).toBeUndefined();
+      }
+    });
+
+    it('rethrows anything else unchanged, since it is a bug and not an outage', async () => {
+      const bug = new TypeError('a bug');
+      const { matcher } = matcherThrowing(bug);
+      await expect(matcher.match(MATCH_ITEMS, MATCH_PRODUCTS)).rejects.toBe(bug);
+    });
   });
 });
