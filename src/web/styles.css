@@ -322,6 +322,16 @@ input[aria-invalid='true'] {
   font-weight: 600;
 }
 
+/* A calm note in the page, for something that is not an error: the warning colours, no button. */
+.notice {
+  margin: 0 0 1rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--warning-border);
+  border-radius: var(--radius-card);
+  background: var(--warning-background);
+  color: var(--warning-text);
+}
+
 /* Stays at the top of every page while the server is showing demo data. */
 .demo-banner {
   position: sticky;

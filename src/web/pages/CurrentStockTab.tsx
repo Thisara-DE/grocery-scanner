@@ -16,6 +16,7 @@ import type { PantrySnapshot } from '../../server/service';
 import { StockFilters } from '../components/StockFilters';
 import { StockTable } from '../components/StockTable';
 import { usePantry } from '../usePantry';
+import { useSortingPoll } from '../useSortingPoll';
 import { knownFilter, useStockTableState } from '../useStockTableState';
 import { usePantryOutlet } from './PantryLayout';
 
@@ -27,6 +28,7 @@ function rowsFrom(snapshot: PantrySnapshot): PantryRow[] {
 
 export function CurrentStockTab() {
   const { snapshot } = usePantry();
+  useSortingPoll();
   const { query } = usePantryOutlet();
   const { filter: keptFilter, order, setPlace, setType, sortBy } = useStockTableState();
 
@@ -57,6 +59,11 @@ export function CurrentStockTab() {
 
   return (
     <>
+      {snapshot?.sorting.state === 'paused' && (
+        <p className="notice" role="status">
+          Sorting into types is not working at the moment. Everything else works as usual.
+        </p>
+      )}
       <StockFilters
         places={places}
         types={types}

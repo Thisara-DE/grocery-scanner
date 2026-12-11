@@ -1,8 +1,8 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { PantrySnapshot } from '../../server/service';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { PantrySnapshot, SortingStatus } from '../../server/service';
 import { addCommand, bestBefore, prd, setCategoryCommand, stk } from '../../domain/test-helpers';
 import { jsonResponse, snapshotFrom } from '../test-snapshot';
 import { PantryProvider } from '../usePantry';
@@ -457,4 +457,75 @@ describe('CurrentStockTab: sorting', () => {
       expect(kept.type).toBeNull();
     });
   });
+});
+
+describe('CurrentStockTab: sorting notices and quiet reloads', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const unsorted = (sorting: SortingStatus) => snapshotFrom([addCommand(1)], '2026-12-08', sorting);
+
+  const PAUSED_NOTICE =
+    'Sorting into types is not working at the moment. Everything else works as usual.';
+
+  it('the paused notice appears only when paused', async () => {
+    serve(unsorted({ state: 'paused', gaveUp: [] }));
+    const paused = renderPage();
+    expect(await screen.findByText(PAUSED_NOTICE)).toHaveAttribute('role', 'status');
+    paused.unmount();
+
+    for (const state of ['working', 'off'] as const) {
+      serve(unsorted({ state, gaveUp: [] }));
+      const view = renderPage();
+      await screen.findByRole('table');
+      expect(screen.queryByText(PAUSED_NOTICE)).not.toBeInTheDocument();
+      view.unmount();
+    }
+  });
+
+  it('puts the paused notice above the filters', async () => {
+    serve(unsorted({ state: 'paused', gaveUp: [] }));
+    renderPage();
+
+    const notice = await screen.findByText(PAUSED_NOTICE);
+    const filters = await screen.findByRole('button', { name: 'All places' });
+
+    expect(notice.compareDocumentPosition(filters) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  // Review focus 5: the sign-in ends, or the network drops, while the page reloads for Sorting….
+  it.each([
+    ['a 401', () => Promise.resolve(jsonResponse({ error: { code: 'not_signed_in' } }, 401))],
+    ['a network failure', () => Promise.reject(new TypeError('Failed to fetch'))],
+  ])(
+    'a failed reload (%s) stops the quiet reloads and leaves the table on screen',
+    async (_name, failure) => {
+      vi.useFakeTimers();
+      fetchMock.mockImplementationOnce(() =>
+        Promise.resolve(jsonResponse(unsorted({ state: 'working', gaveUp: [] }))),
+      );
+      fetchMock.mockImplementation(failure);
+      renderPage();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(screen.getByRole('table')).toBeInTheDocument();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(4_000);
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(screen.getByRole('alert')).toBeInTheDocument(); // the banner that already exists
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5 * 60_000);
+      });
+
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(screen.getByRole('link', { name: 'Chickpeas' })).toBeInTheDocument();
+      expect(screen.getAllByRole('alert')).toHaveLength(1);
+    },
+  );
 });
