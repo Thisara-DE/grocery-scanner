@@ -20,6 +20,9 @@ export function PlaceField({ value, error, onChange }: Props) {
       <select
         id={selectId}
         value={value}
+        // Focus stays here after a place is picked, and the next scan often follows at once:
+        // useScannerFocus hands its keys to the barcode field instead of the dropdown.
+        data-pass-scans=""
         aria-invalid={error === undefined ? undefined : true}
         aria-describedby={error === undefined ? undefined : errorId}
         onChange={(event) => onChange(event.target.value)}

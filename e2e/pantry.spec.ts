@@ -289,6 +289,24 @@ test('sending the same add twice through the API raises the total once', async (
   expect(await totalInStock()).toBe(before + 4);
 });
 
+test('a scan typed right after choosing a place reaches the barcode field, not the dropdown', async ({
+  page,
+}) => {
+  await page.goto('/add');
+  const location = page.getByLabel('Location', { exact: true });
+  await location.selectOption('Kitchen Cupboard');
+  await location.focus();
+
+  // Keystrokes, the way a scanner sends them. It starts with letters that match options
+  // ("B", "K"), so a dropdown that took the keys would jump to another place.
+  await page.keyboard.type('BK-SHELF-7');
+  await page.keyboard.press('Enter');
+
+  await expect(page.getByLabel('Name', { exact: true })).toBeVisible();
+  await expect(location).toHaveValue('Kitchen Cupboard');
+  await expect(page.getByLabel('Scan or type a barcode')).toBeFocused();
+});
+
 test('the API refuses new stock in a place that is not one of the house places', async ({
   request,
 }) => {

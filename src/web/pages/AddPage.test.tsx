@@ -907,6 +907,48 @@ describe('AddPage: No readable date', () => {
   });
 });
 
+describe('AddPage: a scanner right after choosing a place', () => {
+  // Choosing a place by mouse or tap leaves focus on the Location dropdown, and the place stays
+  // for item after item, so the next scan often arrives there. It must reach the barcode field.
+  it('looks up a scan typed while the Location dropdown has focus', async () => {
+    lookupBarcode.mockResolvedValueOnce(lookupOf(CHICKPEAS_BARCODE));
+    const user = renderPage();
+    const location = screen.getByLabelText('Location');
+    await user.selectOptions(location, 'Kitchen Pantry');
+    location.focus();
+
+    await user.keyboard(`${CHICKPEAS_BARCODE}{Enter}`);
+
+    expect(lookupBarcode).toHaveBeenCalledWith(CHICKPEAS_BARCODE);
+    expect(await screen.findByLabelText('Name')).toBeInTheDocument();
+    expect(barcodeInput()).toHaveFocus();
+  });
+
+  it('does not let a scan that starts with a letter change the chosen place', async () => {
+    lookupBarcode.mockResolvedValueOnce(lookupOf('Basement-shelf-code'));
+    const user = renderPage();
+    const location = screen.getByLabelText('Location');
+    await user.selectOptions(location, 'Kitchen Cupboard');
+    location.focus();
+
+    await user.keyboard('Basement-shelf-code{Enter}');
+
+    expect(lookupBarcode).toHaveBeenCalledWith('Basement-shelf-code');
+    expect(await screen.findByLabelText('Name')).toBeInTheDocument();
+    expect(location).toHaveValue('Kitchen Cupboard');
+  });
+
+  it('still lets a keyboard user change the place with the arrow keys', async () => {
+    const user = renderPage();
+    const location = screen.getByLabelText('Location');
+    location.focus();
+
+    await user.keyboard('{ArrowDown}');
+
+    expect(location).toHaveFocus();
+  });
+});
+
 describe('AddPage: a scanner while a button has focus', () => {
   // A scanner types the digits and then presses Enter. If a button holds focus, the digits must
   // reach the barcode field and the Enter must not press the button.
