@@ -15,9 +15,11 @@
     "typecheck": "tsc --noEmit && tsc --noEmit -p src/web",
     "e2e": "playwright test",
     "prepare": "node scripts/prepare.mjs",
-    "demo": "npm run build && tsx scripts/demo.ts"
+    "demo": "npm run build && tsx scripts/demo.ts",
+    "sort-check": "tsx --env-file-if-exists=.env scripts/sort-check.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.20.0",
     "@fastify/secure-session": "^8.4.2",
     "@fastify/static": "^11.0.0",
     "@fastify/type-provider-zod": "^1.0.4",

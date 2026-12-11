@@ -25,6 +25,8 @@ export interface Config {
   anthropicApiKey: string | null;
   /** The Claude model that sorts products into types. */
   productSortModel: string;
+  /** What PRODUCT_SORTING says, before the key and demo mode are taken into account. */
+  productSortingSwitch: 'on' | 'off';
   /** True only when PRODUCT_SORTING is not "off", a key is set and demo mode is off. */
   productSorting: boolean;
   /**
@@ -206,6 +208,23 @@ function isOnRailway(env: NodeJS.ProcessEnv): boolean {
   return RAILWAY_RUNTIME_VARIABLES.some((name) => valueOf(env, name) !== undefined);
 }
 
+/**
+ * The one start-up line about product sorting. When it is off, the reason is the first of: demo
+ * data, PRODUCT_SORTING=off, no key. It names the model and never the key.
+ */
+export function sortingStartLine(
+  config: Pick<Config, 'productSorting' | 'productSortModel' | 'productSortingSwitch' | 'demo'>,
+): string {
+  if (config.productSorting) return `Product sorting is on, using ${config.productSortModel}.`;
+  // Sorting is off, so one of the three conditions failed; name the first in this order.
+  const reason = config.demo
+    ? 'this is the demo'
+    : config.productSortingSwitch === 'off'
+      ? 'PRODUCT_SORTING is off'
+      : 'ANTHROPIC_API_KEY is not set';
+  return `Product sorting is off: ${reason}.`;
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv): Config {
   const nodeEnv = valueOf(env, 'NODE_ENV') ?? 'development';
   // Compared without regard to case, so "Production" cannot slip past.
@@ -284,10 +303,8 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
   const demo = parseDemo(valueOf(env, 'PANTRY_DEMO'));
   const anthropicApiKey = valueOf(env, 'ANTHROPIC_API_KEY') ?? null;
   // Sorting needs a key, and demo data is never sent to Claude.
-  const productSorting =
-    parseProductSorting(valueOf(env, 'PRODUCT_SORTING')) === 'on' &&
-    anthropicApiKey !== null &&
-    !demo;
+  const productSortingSwitch = parseProductSorting(valueOf(env, 'PRODUCT_SORTING'));
+  const productSorting = productSortingSwitch === 'on' && anthropicApiKey !== null && !demo;
 
   return {
     port: port === undefined ? 3000 : parsePort(port),
@@ -305,6 +322,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     productLookup: parseProductLookup(valueOf(env, 'PRODUCT_LOOKUP')),
     anthropicApiKey,
     productSortModel: valueOf(env, 'PRODUCT_SORT_MODEL') ?? 'claude-opus-5-5',
+    productSortingSwitch,
     productSorting,
     devLoginOnNetwork,
     signIn: useGoogle ? 'google' : devUserEmail !== undefined ? 'development' : 'none',

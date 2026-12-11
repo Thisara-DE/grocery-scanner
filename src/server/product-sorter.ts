@@ -22,7 +22,7 @@ export interface ProductClassifier {
   classify(product: ProductForSorting, known: readonly string[]): Promise<string>;
 }
 
-/** The classifier could not sort this one product (bad answer, refusal, timeout on this call). */
+/** The classifier could not sort this one product (an unusable answer, a refusal, no answer in the expected shape). */
 export class ClassifierFailedError extends Error {
   constructor(message: string, options?: ErrorOptions) {
     super(message, options);

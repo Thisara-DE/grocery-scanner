@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ConfigError, loadConfig } from './config';
+import { ConfigError, loadConfig, sortingStartLine } from './config';
 
 const valid = { HOUSEHOLD_ALLOWLIST: 'one@example.com' };
 
@@ -20,6 +20,7 @@ describe('loadConfig defaults', () => {
       productLookup: 'on',
       anthropicApiKey: null,
       productSortModel: 'claude-opus-5-5',
+      productSortingSwitch: 'on',
       productSorting: false,
       devLoginOnNetwork: false,
       signIn: 'none',
@@ -62,6 +63,7 @@ describe('loadConfig defaults', () => {
       anthropicApiKey: 'sk-test-key',
       productSortModel: 'some-model',
       // Demo mode is on in this example, so sorting is off even with a key.
+      productSortingSwitch: 'on',
       productSorting: false,
       devLoginOnNetwork: true,
       signIn: 'development',
@@ -456,4 +458,41 @@ describe('loadConfig Railway volume', () => {
       expect(() => loadConfig(env)).toThrow('No volume is attached to this Railway service');
     },
   );
+});
+
+describe('sortingStartLine', () => {
+  const KEY = 'sk-ant-test-0000-not-a-real-key';
+  const lineFor = (env: Record<string, string>) =>
+    sortingStartLine(loadConfig({ ...valid, ...env }));
+
+  it('says sorting is on and names the model', () => {
+    expect(lineFor({ ANTHROPIC_API_KEY: KEY })).toBe(
+      'Product sorting is on, using claude-opus-5-5.',
+    );
+    expect(lineFor({ ANTHROPIC_API_KEY: KEY, PRODUCT_SORT_MODEL: 'claude-haiku-5-5' })).toBe(
+      'Product sorting is on, using claude-haiku-5-5.',
+    );
+  });
+
+  it('names the demo first when it is the reason', () => {
+    expect(lineFor({ PANTRY_DEMO: 'true', PRODUCT_SORTING: 'off' })).toBe(
+      'Product sorting is off: this is the demo.',
+    );
+    expect(lineFor({ PANTRY_DEMO: 'true' })).toBe('Product sorting is off: this is the demo.');
+  });
+
+  it('names PRODUCT_SORTING when it is off and this is not the demo', () => {
+    expect(lineFor({ PRODUCT_SORTING: 'off' })).toBe(
+      'Product sorting is off: PRODUCT_SORTING is off.',
+    );
+  });
+
+  it('names the missing key last', () => {
+    expect(lineFor({})).toBe('Product sorting is off: ANTHROPIC_API_KEY is not set.');
+  });
+
+  it('never contains the key', () => {
+    expect(lineFor({ ANTHROPIC_API_KEY: KEY })).not.toContain(KEY);
+    expect(lineFor({ ANTHROPIC_API_KEY: KEY, PRODUCT_SORTING: 'off' })).not.toContain(KEY);
+  });
 });

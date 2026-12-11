@@ -1,15 +1,19 @@
 // Starts the server: reads the settings, opens the pantry file, and listens for requests.
 // Kept thin on purpose; the parts that matter are tested where they live.
 
+import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
+import Anthropic from '@anthropic-ai/sdk';
 import { buildApp } from './app';
 import { devAllowedHostnames, devAuthenticator, signedOutAuthenticator } from './auth';
-import { ConfigError, loadConfig, type Config } from './config';
+import { createClaudeClassifier } from './claude-classifier';
+import { ConfigError, loadConfig, sortingStartLine, type Config } from './config';
 import { FileStore } from './file-store';
 import { createGoogleIdentityProvider } from './identity';
 import { logRequest } from './logging';
 import { createProductLookup } from './lookup';
 import { catalogUserAgent, createOpenFoodFactsClient } from './open-food-facts';
+import { ProductSorter } from './product-sorter';
 import { parseRelease } from './release';
 import { PantryService } from './service';
 import { StoreCorruptError } from './store';
@@ -84,6 +88,26 @@ async function main(): Promise<void> {
     config.timeZone,
   );
   await service.init();
+
+  // Sorting is a helper that runs in the background: the app works the same with it off, with no
+  // key, or with Claude unreachable. The line says which, and never shows the key.
+  console.log(sortingStartLine(config));
+  if (config.productSorting) {
+    const sorter = new ProductSorter({
+      service,
+      classifier: createClaudeClassifier({
+        // A hung call would stall the sorter for good, so every call has a time limit. The SDK's own
+        // retries stay on.
+        client: new Anthropic({ apiKey: config.anthropicApiKey, timeout: 30_000 }),
+        model: config.productSortModel,
+      }),
+      now: Date.now,
+      newOperationId: randomUUID,
+      log: console.log,
+    });
+    service.setSortingStatus(() => sorter.status());
+    sorter.start();
+  }
 
   // The built web app is optional: during `npm run dev` Vite serves it, so the server is API-only.
   const serveWeb = existsSync(config.webRoot);
