@@ -100,7 +100,7 @@ describe('PantryLayout: tabs', () => {
     expect(await screen.findByText('Recipes are not built yet.')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Recipes' })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('link', { name: 'Current stock' })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Chickpeas' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Chickpeas/ })).not.toBeInTheDocument();
   });
 
   it('says Publix BOGO is not built yet at /bogo', async () => {
@@ -118,13 +118,13 @@ describe('PantryLayout: tabs', () => {
     const user = userEvent.setup();
     serve(chickpeasAndLentils());
     renderAt('/');
-    await screen.findByRole('heading', { name: 'Chickpeas' });
+    await screen.findByRole('button', { name: /Chickpeas/ });
 
     await user.click(screen.getByRole('link', { name: 'Recipes' }));
     expect(screen.getByText('Recipes are not built yet.')).toBeInTheDocument();
     await user.click(screen.getByRole('link', { name: 'Current stock' }));
 
-    expect(await screen.findByRole('heading', { name: 'Chickpeas' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Chickpeas/ })).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
@@ -134,28 +134,28 @@ describe('PantryLayout: search', () => {
     const user = userEvent.setup();
     serve(chickpeasAndLentils());
     renderAt();
-    await screen.findByRole('heading', { name: 'Chickpeas' });
+    await screen.findByRole('button', { name: /Chickpeas/ });
     const search = screen.getByLabelText('Search pantry');
 
     await user.type(search, 'chick');
-    expect(screen.getByRole('heading', { name: 'Chickpeas' })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Lentils' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Chickpeas/ })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Lentils' })).not.toBeInTheDocument();
 
     await user.clear(search);
     await user.type(search, 'beans');
-    expect(screen.queryByRole('heading', { name: 'Chickpeas' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Chickpeas/ })).not.toBeInTheDocument();
     expect(screen.getByText(/Nothing matches/)).toBeInTheDocument();
   });
 
-  it('has a visible label, and the headings are in order', async () => {
+  it('has a visible label, and the page has just its one heading', async () => {
     serve(chickpeasAndLentils());
     renderAt();
-    await screen.findByRole('heading', { name: 'Chickpeas' });
+    await screen.findByRole('button', { name: /Chickpeas/ });
 
     expect(screen.getByText('Search pantry')).toBeVisible();
     expect(screen.getByRole('searchbox', { name: 'Search pantry' })).toBeInTheDocument();
     const levels = screen.getAllByRole('heading').map((heading) => heading.tagName);
-    expect(levels).toEqual(['H1', 'H2', 'H2']);
+    expect(levels).toEqual(['H1']);
   });
 
   it('links to the add page from the header', async () => {
@@ -175,7 +175,7 @@ describe('PantryLayout: loading and failing', () => {
     renderAt();
 
     expect(screen.getByText('Loading the pantry…')).toBeInTheDocument();
-    await screen.findByRole('heading', { name: 'Chickpeas' });
+    await screen.findByRole('button', { name: /Chickpeas/ });
     expect(screen.queryByText('Loading the pantry…')).not.toBeInTheDocument();
   });
 
@@ -188,11 +188,11 @@ describe('PantryLayout: loading and failing', () => {
 
     const banner = await screen.findByRole('alert');
     expect(banner).toHaveTextContent(messageFor('network_error'));
-    expect(screen.queryByRole('heading', { name: 'Chickpeas' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Chickpeas/ })).not.toBeInTheDocument();
 
     await user.click(within(banner).getByRole('button', { name: 'Retry' }));
 
-    expect(await screen.findByRole('heading', { name: 'Chickpeas' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Chickpeas/ })).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
@@ -217,18 +217,18 @@ describe('PantryLayout: loading and failing', () => {
     const user = userEvent.setup();
     serve(chickpeasAndLentils());
     renderAt('/', <Controls next={snapshotFrom([])} />);
-    await screen.findByRole('heading', { name: 'Chickpeas' });
+    await screen.findByRole('button', { name: /Chickpeas/ });
 
     fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'));
     await user.click(screen.getByRole('button', { name: 'Reload' }));
 
     const banner = await screen.findByRole('alert');
     expect(within(banner).getByRole('button', { name: 'Retry' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Chickpeas' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Chickpeas/ })).toBeInTheDocument();
 
     await user.click(within(banner).getByRole('button', { name: 'Retry' }));
     await vi.waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
-    expect(screen.getByRole('heading', { name: 'Chickpeas' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Chickpeas/ })).toBeInTheDocument();
   });
 });
 
@@ -261,8 +261,8 @@ describe('PantryLayout: freshness line', () => {
     serve(snapshotFrom([addCommand(9, { product: lentils })]));
     await user.click(screen.getByRole('button', { name: 'Refresh' }));
 
-    expect(await screen.findByRole('heading', { name: 'Lentils' })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Chickpeas' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Lentils' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Chickpeas/ })).not.toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
@@ -278,7 +278,7 @@ describe('PantryLayout: freshness line', () => {
     await user.click(screen.getByRole('button', { name: 'Apply' }));
 
     expect(screen.getByText('Updated 15:30')).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Chickpeas' })).not.toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Lentils' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Chickpeas/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Lentils' })).toBeInTheDocument();
   });
 });
