@@ -67,7 +67,12 @@ async function sortAll(client: Anthropic, model: string): Promise<string[]> {
         process.exitCode = 1;
         return types.concat(Array(SAMPLES.length - types.length).fill('(not run)'));
       }
-      types.push(error instanceof ClassifierFailedError ? `(failed: ${error.message})` : '(error)');
+      // Only the class name for anything else: its message could hold raw model output.
+      types.push(
+        error instanceof ClassifierFailedError
+          ? `(failed: ${error.message})`
+          : `(error: ${error instanceof Error ? error.name : 'unknown'})`,
+      );
     }
   }
   return types;

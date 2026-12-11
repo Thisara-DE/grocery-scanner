@@ -25,10 +25,15 @@ export const SYSTEM_PROMPT = [
 
 const AnswerSchema = z.object({ type: z.string() });
 
+// The most one call may take. It is set here, on the call, so it is the same for every client and
+// a test can check it.
+const CALL_TIMEOUT_MS = 30_000;
+
 /**
- * The client is built in main.ts with a request timeout, so a hung call ends in an error instead
- * of stalling the sorter for good. The same request body works on claude-opus-5-5 and
- * claude-haiku-5-5: no thinking, tool_choice, sampling or fallbacks fields, which one of them refuses.
+ * The classifier sets the time limit itself and turns the SDK's own retries off: the SDK would
+ * obey any Retry-After from the server with no cap, and the sorter has its own waits and pauses.
+ * The same request body works on claude-opus-5-5 and claude-haiku-5-5: no thinking, tool_choice,
+ * sampling or fallbacks fields, which one of them refuses.
  */
 export function createClaudeClassifier(deps: {
   client: Pick<Anthropic, 'messages'>;
@@ -38,20 +43,36 @@ export function createClaudeClassifier(deps: {
     async classify(product: ProductForSorting, known: readonly string[]): Promise<string> {
       let reply;
       try {
-        reply = await deps.client.messages.parse({
-          model: deps.model,
-          // Room to spare: the answer is a few words, but a model may think first.
-          max_tokens: 4000,
-          system: SYSTEM_PROMPT,
-          messages: [{ role: 'user', content: JSON.stringify({ types: known, product }) }],
-          output_config: { effort: 'low', format: zodOutputFormat(AnswerSchema) },
-        });
+        reply = await deps.client.messages.parse(
+          {
+            model: deps.model,
+            // Room to spare: the answer is a few words, but a model may think first.
+            max_tokens: 4000,
+            system: SYSTEM_PROMPT,
+            messages: [{ role: 'user', content: JSON.stringify({ types: known, product }) }],
+            output_config: { effort: 'low', format: zodOutputFormat(AnswerSchema) },
+          },
+          { timeout: CALL_TIMEOUT_MS, maxRetries: 0 },
+        );
       } catch (error) {
+        // Only the status and the class name go in a message: the SDK's own text can echo request
+        // details or the model's raw output.
         if (error instanceof Anthropic.APIError) {
-          // Only the status and the class name: the SDK's own message can echo request details.
           throw new ClassifierUnavailableError(
-            `Claude could not be reached (${error.status ?? 'no status'} ${error.constructor.name})`,
+            `Claude refused or could not be reached (${error.status ?? 'no status'} ${error.constructor.name})`,
           );
+        }
+        if (error instanceof Anthropic.CredentialsError) {
+          // No sign-in or key to use, so no product can be sorted.
+          throw new ClassifierUnavailableError(
+            `Claude has no credentials (${error.constructor.name})`,
+          );
+        }
+        if (error instanceof Anthropic.AnthropicError) {
+          // parse() throws this when the model's text is not the JSON we asked for (a refusal in
+          // prose, an answer cut off at max_tokens). Its message holds that raw text, so it is
+          // dropped, and no cause is kept.
+          throw new ClassifierFailedError('Claude did not answer in the expected shape');
         }
         // Anything else is a bug in this code, so it is not dressed up as an outage.
         throw error;

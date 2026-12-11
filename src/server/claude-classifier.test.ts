@@ -16,7 +16,7 @@ interface FakeReply {
 
 /** A hand-made client: no network, and the test decides what `messages.parse` does. */
 function fakeClient(reply: FakeReply | (() => never)) {
-  const parse = vi.fn<(body: unknown) => Promise<unknown>>(async () => {
+  const parse = vi.fn<(body: unknown, options: unknown) => Promise<unknown>>(async () => {
     if (typeof reply === 'function') return reply();
     return { stop_reason: 'end_turn', parsed_output: { type: 'Soups' }, ...reply };
   });
@@ -34,6 +34,8 @@ describe('createClaudeClassifier', () => {
     const { classify, parse } = classifierWith({});
     await classify.classify(PRODUCT, KNOWN);
 
+    // The classifier sets the time limit itself and switches the SDK's retries off.
+    expect(parse.mock.calls[0]?.[1]).toEqual({ timeout: 30_000, maxRetries: 0 });
     const body = parse.mock.calls[0]?.[0] as Record<string, unknown>;
     expect(body.model).toBe('claude-opus-5-5');
     expect(body.max_tokens).toBe(4000);
@@ -86,6 +88,7 @@ describe('createClaudeClassifier', () => {
 
   it.each([
     ['a refusal', { stop_reason: 'refusal', parsed_output: null }],
+    // The real SDK gives valid JSON at max_tokens only when the cut falls after the closing brace.
     ['max_tokens', { stop_reason: 'max_tokens', parsed_output: { type: 'Soups' } }],
     ['a null parsed_output', { stop_reason: 'end_turn', parsed_output: null }],
   ])(
@@ -157,11 +160,109 @@ describe('createClaudeClassifier', () => {
     });
   });
 
+  it('a structured-output parse failure becomes ClassifierFailedError and never carries the raw text', async () => {
+    const raw = `I cannot help with that ${FAKE_KEY}`;
+    const { classify } = classifierWith(() => {
+      throw new Anthropic.AnthropicError(`Failed to parse structured output: ${raw}`, {
+        cause: new Error(raw),
+      });
+    });
+
+    const thrown = await classify.classify(PRODUCT, KNOWN).catch((caught: unknown) => caught);
+    expect(thrown).toBeInstanceOf(ClassifierFailedError);
+    const failure = thrown as ClassifierFailedError;
+    expect(failure.message).not.toContain('cannot help');
+    expect(failure.message).not.toContain(FAKE_KEY);
+    expect(failure.cause).toBeUndefined();
+  });
+
+  it('missing credentials mean no product can be sorted: ClassifierUnavailableError', async () => {
+    const { classify } = classifierWith(() => {
+      throw new Anthropic.CredentialsError('Could not resolve authentication method');
+    });
+    const thrown = await classify.classify(PRODUCT, KNOWN).catch((caught: unknown) => caught);
+    expect(thrown).toBeInstanceOf(ClassifierUnavailableError);
+    expect((thrown as Error).message).toContain('CredentialsError');
+  });
+
+  it('says in its message that Claude refused or could not be reached, with status and class only', async () => {
+    const error = Anthropic.APIError.generate(404, { type: 'error' }, 'model: x', new Headers());
+    const { classify } = classifierWith(() => {
+      throw error;
+    });
+    await expect(classify.classify(PRODUCT, KNOWN)).rejects.toThrow(
+      'Claude refused or could not be reached (404 NotFoundError)',
+    );
+  });
+
   it('rethrows anything else unchanged, since it is a bug and not an outage', async () => {
     const bug = new TypeError('a bug');
     const { classify } = classifierWith(() => {
       throw bug;
     });
     await expect(classify.classify(PRODUCT, KNOWN)).rejects.toBe(bug);
+  });
+});
+
+// These go through the real SDK parser and retry logic, with a fake fetch in place of the network.
+describe('createClaudeClassifier with the real SDK and a fake fetch', () => {
+  function message(stopReason: string, text: string) {
+    return {
+      id: 'msg_test',
+      type: 'message',
+      role: 'assistant',
+      model: 'claude-opus-5-5',
+      content: [{ type: 'text', text }],
+      stop_reason: stopReason,
+      stop_sequence: null,
+      usage: { input_tokens: 1, output_tokens: 1 },
+    };
+  }
+
+  function realClassifier(respond: () => Response) {
+    const fakeFetch = vi.fn<typeof fetch>(async () => respond());
+    const client = new Anthropic({ apiKey: 'test', fetch: fakeFetch, maxRetries: 2 });
+    return { classifier: createClaudeClassifier({ client, model: 'claude-opus-5-5' }), fakeFetch };
+  }
+
+  const json = (body: unknown) =>
+    new Response(JSON.stringify(body), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+
+  it('an answer cut off at max_tokens (truncated JSON) is a ClassifierFailedError', async () => {
+    const { classifier } = realClassifier(() => json(message('max_tokens', '{"type":"Sou')));
+    await expect(classifier.classify(PRODUCT, KNOWN)).rejects.toBeInstanceOf(ClassifierFailedError);
+  });
+
+  it('a refusal in prose is a ClassifierFailedError that does not carry the prose', async () => {
+    const { classifier } = realClassifier(() =>
+      json(message('refusal', 'I am not able to help with this request.')),
+    );
+    const thrown = await classifier.classify(PRODUCT, KNOWN).catch((caught: unknown) => caught);
+    expect(thrown).toBeInstanceOf(ClassifierFailedError);
+    expect((thrown as Error).message).not.toContain('not able to help');
+    expect((thrown as Error).cause).toBeUndefined();
+  });
+
+  it('a good answer comes through the real parser', async () => {
+    const { classifier } = realClassifier(() => json(message('end_turn', '{"type":"Soups"}')));
+    await expect(classifier.classify(PRODUCT, KNOWN)).resolves.toBe('Soups');
+  });
+
+  it('a 429 with a long Retry-After is not retried or waited on', async () => {
+    const { classifier, fakeFetch } = realClassifier(
+      () =>
+        new Response(JSON.stringify({ type: 'error', error: { type: 'rate_limit_error' } }), {
+          status: 429,
+          headers: { 'content-type': 'application/json', 'retry-after': '3600' },
+        }),
+    );
+    await expect(classifier.classify(PRODUCT, KNOWN)).rejects.toBeInstanceOf(
+      ClassifierUnavailableError,
+    );
+    // Even though the client allows two retries, the classifier turned them off for this call.
+    expect(fakeFetch).toHaveBeenCalledTimes(1);
   });
 });

@@ -96,9 +96,9 @@ async function main(): Promise<void> {
     const sorter = new ProductSorter({
       service,
       classifier: createClaudeClassifier({
-        // A hung call would stall the sorter for good, so every call has a time limit. The SDK's own
-        // retries stay on.
-        client: new Anthropic({ apiKey: config.anthropicApiKey, timeout: 30_000 }),
+        // The classifier also sets the time limit and no retries on each call; these are the same
+        // limits for any call that is made some other way.
+        client: new Anthropic({ apiKey: config.anthropicApiKey, timeout: 30_000, maxRetries: 0 }),
         model: config.productSortModel,
       }),
       now: Date.now,
