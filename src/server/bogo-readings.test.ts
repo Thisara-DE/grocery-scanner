@@ -361,6 +361,23 @@ describe('BogoReadings: calls to the reader', () => {
     ]);
   });
 
+  it('a request failure that turns into claude_unavailable gives its try back', async () => {
+    const { readings, reader } = await setup();
+    reader.script(failure('request'), failure('request'), failure('request'));
+    const { readingId } = readings.start();
+
+    // The same page each time, as when she taps Try again through an empty credit balance.
+    expect(await codeOf(readings.readPage(readingId, 1, JPEG))).toBe('page_failed');
+    expect(await codeOf(readings.readPage(readingId, 1, JPEG))).toBe('page_failed');
+    expect(await codeOf(readings.readPage(readingId, 1, JPEG))).toBe('claude_unavailable');
+    expect(reader.calls).toHaveLength(3);
+
+    // Claude works again: the page has only two tries used, so a fourth send reaches the reader.
+    const summary = await readings.readPage(readingId, 1, JPEG);
+    expect(reader.calls).toHaveLength(4);
+    expect(summary.pagesRead).toEqual([1]);
+  });
+
   it('a page read in between starts the request failure count again', async () => {
     const { readings, reader } = await setup();
     reader.script(
@@ -513,7 +530,7 @@ describe('BogoReadings: finish', () => {
     expect(saved).toHaveLength(1);
   });
 
-  it('a second finish while the first is saving is reading_gone and saves nothing more', async () => {
+  it('a second finish while the first is saving gets the same saved ad, and saves nothing more', async () => {
     const { reader, pantry } = await setup();
     const gate = deferred<void>();
     const replace = vi.fn(async (ad: BogoAd) => {
@@ -532,9 +549,10 @@ describe('BogoReadings: finish', () => {
 
     const first = readings.finish(readingId, DETAILS);
     await settle();
-    expect(await codeOf(readings.finish(readingId, DETAILS))).toBe('reading_gone');
+    const second = readings.finish(readingId, DETAILS);
     gate.resolve();
-    await first;
+    const [firstAd, secondAd] = await Promise.all([first, second]);
+    expect(secondAd).toBe(firstAd);
     expect(replace).toHaveBeenCalledTimes(1);
   });
 

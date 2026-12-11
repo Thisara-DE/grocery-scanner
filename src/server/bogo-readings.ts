@@ -69,8 +69,8 @@ interface Reading {
   tries: Map<number, number>;
   requestFailuresInARow: number;
   lastUsed: number;
-  /** True while `finish` is saving, so a double tap on Save cannot save twice. */
-  finishing: boolean;
+  /** The save in progress, so a double tap on Save shares it instead of saving twice. */
+  saving: Promise<BogoAd> | null;
 }
 
 export class BogoReadings {
@@ -98,7 +98,7 @@ export class BogoReadings {
       tries: new Map(),
       requestFailuresInARow: 0,
       lastUsed: this.deps.now(),
-      finishing: false,
+      saving: null,
     };
     return this.summary(this.reading);
   }
@@ -140,8 +140,8 @@ export class BogoReadings {
     details: { validFrom: string; validTo: string; storeName: string },
   ): Promise<BogoAd> {
     const reading = this.use(readingId);
-    // A second Save while the first is still saving finds the reading already spoken for.
-    if (reading.finishing) throw new ReadingError('reading_gone');
+    // A second Save while the first is still saving gets the first one's answer.
+    if (reading.saving) return reading.saving;
 
     // ISO dates sort as text, so comparing the strings compares the days.
     const datesOk =
@@ -168,15 +168,17 @@ export class BogoReadings {
       new Date(this.deps.now()).toISOString(),
     );
 
-    reading.finishing = true;
-    try {
-      const saved = await this.deps.bogo.replace(ad);
-      // The reading ends only now: if the save failed, the pages are still here to try again.
-      if (this.reading === reading) this.reading = null;
-      return saved;
-    } finally {
-      reading.finishing = false;
-    }
+    reading.saving = this.deps.bogo
+      .replace(ad)
+      .then((saved) => {
+        // The reading ends only now: if the save failed, the pages are still here to try again.
+        if (this.reading === reading) this.reading = null;
+        return saved;
+      })
+      .finally(() => {
+        reading.saving = null;
+      });
+    return reading.saving;
   }
 
   /** Calls the reader and turns its failures into reading errors, counting tries. */
@@ -201,6 +203,9 @@ export class BogoReadings {
           error.kind === 'request' ? reading.requestFailuresInARow + 1 : 0;
         if (reading.requestFailuresInARow >= MAX_REQUEST_FAILURES_IN_A_ROW) {
           reading.requestFailuresInARow = 0;
+          // An unavailable answer is not a try, so this call's try is given back. Otherwise a page
+          // retried through an empty credit balance would be out of tries after the top-up.
+          reading.tries.set(page, (reading.tries.get(page) ?? 1) - 1);
           throw new ReadingError('claude_unavailable');
         }
         throw new ReadingError('page_failed');
