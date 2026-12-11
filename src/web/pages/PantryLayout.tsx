@@ -2,12 +2,13 @@
 // the tab bar. The page of the chosen tab is drawn below it by <Outlet />.
 // The search text lives here, so it stays when you switch tabs.
 
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { Link, Outlet, useOutletContext } from 'react-router';
 import { Tabs } from '../components/Tabs';
 import { LOCALE } from '../dates';
 import { messageFor } from '../messages';
 import { usePantry } from '../usePantry';
+import { useTabSwipe } from '../useTabSwipe';
 
 /** What the layout hands to the tab pages through <Outlet context>. */
 interface PantryOutletContext {
@@ -32,6 +33,9 @@ export function PantryLayout() {
   const { snapshot, status, loadedAt, errorCode, refresh } = usePantry();
   const [query, setQuery] = useState('');
   const searchId = useId();
+  // A sideways swipe on the tab bar or anywhere below it changes tab.
+  const tabBar = useRef<HTMLElement>(null);
+  useTabSwipe(tabBar);
 
   return (
     // `pantry-page` lets the CSS give this page (only) a wider column for the stock table.
@@ -67,14 +71,14 @@ export function PantryLayout() {
           </div>
           {loadedAt !== null && (
             <p className="freshness">
-              <span>Updated {formatTime(loadedAt)}</span>{' '}
               <button type="button" className="secondary" onClick={() => void refresh()}>
                 Refresh
-              </button>
+              </button>{' '}
+              <span>Updated {formatTime(loadedAt)}</span>
             </p>
           )}
 
-          <Tabs />
+          <Tabs ref={tabBar} />
           <Outlet context={{ query } satisfies PantryOutletContext} />
         </>
       )}

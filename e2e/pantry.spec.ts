@@ -217,6 +217,62 @@ test('the three tabs are there, Recipes says it is not built yet, and Publix BOG
   await expect(page.getByRole('button', { name: 'Upload weekly ad' })).toBeVisible();
 });
 
+/**
+ * A real one-finger swipe through Chrome's touch input (not events made up in the page), from
+ * (`fromX`, `y`) to (`toX`, `y`) in a few steps.
+ */
+async function swipe(page: Page, fromX: number, toX: number, y: number): Promise<void> {
+  const cdp = await page.context().newCDPSession(page);
+  const point = (x: number) => [{ x, y }];
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: point(fromX) });
+  for (let i = 1; i <= 5; i++) {
+    const x = fromX + ((toX - fromX) * i) / 5;
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: point(x) });
+  }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await cdp.detach();
+}
+
+test('on a phone, a sideways swipe on or below the tab bar changes tab; above it does not', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(!isMobile, 'swiping is a touch gesture');
+  await page.goto('/recipes');
+  const tabs = page.getByRole('navigation', { name: 'Pantry sections' });
+  const current = tabs.locator('[aria-current="page"]');
+  await expect(current).toHaveText('Recipes');
+
+  const width = page.viewportSize()!.width;
+  const bar = (await tabs.boundingBox())!;
+  const below = (await page.getByText('Recipes are not built yet.').boundingBox())!;
+  const search = (await page.getByLabel('Search pantry').boundingBox())!;
+  const refresh = (await page.getByRole('button', { name: 'Refresh' }).boundingBox())!;
+  const left = width * 0.25;
+  const right = width * 0.75;
+
+  // Above the bar: the Refresh line, and the search box. Nothing changes.
+  await swipe(page, right, left, refresh.y + refresh.height / 2);
+  await swipe(page, right, left, search.y + search.height / 2);
+  await expect(current).toHaveText('Recipes');
+
+  // Left on the page under the bar: the next tab.
+  await swipe(page, right, left, below.y + below.height / 2);
+  await expect(page).toHaveURL(/\/bogo$/);
+  await expect(current).toHaveText('Publix BOGO');
+
+  // Left again on the last tab: it stays.
+  await swipe(page, right, left, bar.y + bar.height / 2);
+  await expect(current).toHaveText('Publix BOGO');
+
+  // Right on the tab bar, twice: back to Current stock.
+  await swipe(page, left, right, bar.y + bar.height / 2);
+  await expect(current).toHaveText('Recipes');
+  await swipe(page, left, right, bar.y + bar.height / 2);
+  await expect(page).toHaveURL(/\/$/);
+  await expect(current).toHaveText('Current stock');
+});
+
 test('choosing a place narrows the table and survives a visit to a stock page and Back to the pantry', async ({
   page,
 }) => {
