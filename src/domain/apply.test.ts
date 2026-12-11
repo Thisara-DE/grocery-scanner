@@ -1,18 +1,21 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { RuleError, applyCommand, replay, type RuleCode } from './apply';
 import type { Command } from './commands';
-import { emptyState, type PantryState } from './records';
+import { emptyState, type OperationRecord, type PantryState } from './records';
 import {
   CHICKPEAS_BARCODE,
   NOW,
   addCommand,
   attachScanCommand,
   bestBefore,
+  clearCategoryCommand,
   deepFreeze,
   mov,
   prd,
   recountCommand,
   run,
+  setCategoryCommand,
   stk,
   undoCommand,
   updateProductCommand,
@@ -72,6 +75,7 @@ describe('add: products', () => {
         brand: 'Acme',
         variant: 'Low salt',
         category: 'Beans',
+        category_source: 'household_action',
         ingredient_key: '',
         food_form: 'canned',
         net_quantity: 400,
@@ -771,12 +775,214 @@ describe('update_product', () => {
     });
   });
 
+  it('update_product that changes the category marks it household_action', () => {
+    const claudeSorted = run(
+      addCommand(1),
+      setCategoryCommand(2, prd(1), 'Canned beans', 'derived_estimate'),
+    );
+
+    const state = applyCommand(
+      claudeSorted,
+      updateProductCommand(3, prd(1), { category: 'Pulses' }),
+      NOW,
+    );
+
+    expect(state.products[0]).toMatchObject({
+      category: 'Pulses',
+      category_source: 'household_action',
+    });
+  });
+
+  it('update_product that leaves the category out keeps its source', () => {
+    const claudeSorted = run(
+      addCommand(1),
+      setCategoryCommand(2, prd(1), 'Canned beans', 'derived_estimate'),
+    );
+
+    const state = applyCommand(
+      claudeSorted,
+      updateProductCommand(3, prd(1), { name: 'Chana' }),
+      NOW,
+    );
+
+    expect(state.products[0]).toMatchObject({
+      category: 'Canned beans',
+      category_source: 'derived_estimate',
+    });
+  });
+
   it('rejects an unknown product', () => {
     expectRuleError(
       emptyState(),
       updateProductCommand(1, 'prd_missing', { name: 'X' }),
       'unknown_product',
     );
+  });
+});
+
+describe('add: product type and ingredients', () => {
+  it('a new product starts with no type and no category source', () => {
+    const state = run(addCommand(1));
+
+    expect(state.products[0]).toMatchObject({ category: '', category_source: '' });
+  });
+
+  it('a new product given a type records it as a household action', () => {
+    const state = run(
+      addCommand(1, { product: { newProduct: { name: 'Rice', category: 'Grains' } } }),
+    );
+
+    expect(state.products[0]).toMatchObject({
+      category: 'Grains',
+      category_source: 'household_action',
+    });
+  });
+
+  it('an add saves the ingredients text it was given', () => {
+    const state = run(
+      addCommand(1, {
+        product: { newProduct: { name: 'Chickpeas', ingredientsText: 'Chickpeas, water, salt' } },
+      }),
+    );
+
+    expect(state.products[0]?.ingredients_text).toBe('Chickpeas, water, salt');
+  });
+});
+
+describe('set_category', () => {
+  const fresh = () => run(addCommand(1));
+
+  it("Claude's set_category fills the type and marks it derived_estimate", () => {
+    const state = applyCommand(
+      fresh(),
+      setCategoryCommand(2, prd(1), 'Canned beans', 'derived_estimate'),
+      NOW,
+    );
+
+    expect(state.products[0]).toMatchObject({
+      category: 'Canned beans',
+      category_source: 'derived_estimate',
+    });
+    expect(state.operations.map((operation) => operation.action)).toEqual(['add', 'set_category']);
+  });
+
+  it("a person's set_category marks it household_action and replaces Claude's type", () => {
+    const sorted = run(
+      addCommand(1),
+      setCategoryCommand(2, prd(1), 'Canned beans', 'derived_estimate'),
+    );
+
+    const state = applyCommand(
+      sorted,
+      setCategoryCommand(3, prd(1), 'Tinned pulses', 'household_action'),
+      NOW,
+    );
+
+    expect(state.products[0]).toMatchObject({
+      category: 'Tinned pulses',
+      category_source: 'household_action',
+    });
+  });
+
+  it("Claude's set_category on a person's type throws category_set_by_person and leaves the state untouched", () => {
+    const chosen = deepFreeze(
+      run(addCommand(1), setCategoryCommand(2, prd(1), 'Pulses', 'household_action')),
+    );
+
+    expectRuleError(
+      chosen,
+      setCategoryCommand(3, prd(1), 'Canned beans', 'derived_estimate'),
+      'category_set_by_person',
+    );
+    expect(chosen.operations).toHaveLength(2);
+  });
+
+  it('set_category for an unknown product throws unknown_product', () => {
+    expectRuleError(
+      emptyState(),
+      setCategoryCommand(1, 'prd_missing', 'Pulses', 'household_action'),
+      'unknown_product',
+    );
+  });
+
+  it('set_category and clear_category leave verified_at alone', () => {
+    const before = run(addCommand(1));
+    const later = '2026-12-09T10:00:00.000Z';
+
+    const set = applyCommand(
+      before,
+      setCategoryCommand(2, prd(1), 'Pulses', 'derived_estimate'),
+      later,
+    );
+    const cleared = applyCommand(set, clearCategoryCommand(3, { productId: prd(1) }), later);
+
+    expect(set.products[0]?.verified_at).toBe(NOW);
+    expect(cleared.products[0]?.verified_at).toBe(NOW);
+  });
+});
+
+describe('clear_category', () => {
+  // Two products Claude sorted, and one a person sorted.
+  const sorted = () =>
+    run(
+      addCommand(1),
+      addCommand(2, { product: { newProduct: { name: 'Rice' } } }),
+      addCommand(3, { product: { newProduct: { name: 'Pasta' } } }),
+      setCategoryCommand(4, prd(1), 'Canned beans', 'derived_estimate'),
+      setCategoryCommand(5, prd(2), 'Grains', 'derived_estimate'),
+      setCategoryCommand(6, prd(3), 'Noodles', 'household_action'),
+    );
+
+  it('clear_category for one product empties type and source, whoever set it', () => {
+    const byClaude = applyCommand(sorted(), clearCategoryCommand(7, { productId: prd(1) }), NOW);
+    const byPerson = applyCommand(sorted(), clearCategoryCommand(7, { productId: prd(3) }), NOW);
+
+    expect(byClaude.products[0]).toMatchObject({ category: '', category_source: '' });
+    expect(byPerson.products[2]).toMatchObject({ category: '', category_source: '' });
+    // The other products are not touched.
+    expect(byClaude.products[1]).toMatchObject({ category: 'Grains' });
+  });
+
+  it('clear_category for an unknown product throws unknown_product', () => {
+    expectRuleError(
+      sorted(),
+      clearCategoryCommand(7, { productId: 'prd_missing' }),
+      'unknown_product',
+    );
+  });
+
+  it("clear_category for allSortedByClaude empties Claude's types and leaves a person's", () => {
+    const state = applyCommand(sorted(), clearCategoryCommand(7, { allSortedByClaude: true }), NOW);
+
+    expect(state.products.map((product) => [product.category, product.category_source])).toEqual([
+      ['', ''],
+      ['', ''],
+      ['Noodles', 'household_action'],
+    ]);
+  });
+
+  it('allSortedByClaude with no Claude type anywhere records the operation and changes no product', () => {
+    const before = run(addCommand(1));
+    const state = applyCommand(before, clearCategoryCommand(2, { allSortedByClaude: true }), NOW);
+
+    expect(state.products).toEqual(before.products);
+    expect(state.operations.map((operation) => operation.action)).toEqual([
+      'add',
+      'clear_category',
+    ]);
+  });
+});
+
+describe('category commands and undo', () => {
+  it('a set_category or clear_category cannot be undone', () => {
+    const state = run(
+      addCommand(1),
+      setCategoryCommand(2, prd(1), 'Pulses', 'household_action'),
+      clearCategoryCommand(3, { productId: prd(1) }),
+    );
+
+    expectRuleError(state, undoCommand(4, 2), 'not_undoable');
+    expectRuleError(state, undoCommand(4, 3), 'not_undoable');
   });
 });
 
@@ -793,6 +999,8 @@ describe('purity', () => {
       undoCommand(14, 2),
       attachScanCommand(15, stk(1), 'abc'),
       updateProductCommand(16, prd(1), { name: 'Renamed' }),
+      setCategoryCommand(17, prd(1), 'Canned beans', 'derived_estimate'),
+      clearCategoryCommand(18, { allSortedByClaude: true }),
     ];
 
     for (const command of commands) {
@@ -835,6 +1043,43 @@ describe('replay', () => {
     });
 
     expect(replay(state.operations)).toEqual(state);
+  });
+
+  // A journal written before product types existed (main at d794988): its commands have no
+  // ingredientsText, no set_category or clear_category, and no category_source. The file is the
+  // output of that older code, so it is the shape a live journal on disk really has.
+  it('replays a journal written before product types, leaving every product unsorted', () => {
+    const journal = JSON.parse(
+      readFileSync(new URL('./fixtures/pre-branch-journal.json', import.meta.url), 'utf8'),
+    ) as OperationRecord[];
+    expect(journal.map((operation) => operation.action)).toEqual(['add', 'use', 'recount']);
+    for (const operation of journal) {
+      expect(operation.payload_json).not.toContain('ingredientsText');
+      expect(operation.payload_json).not.toContain('category');
+    }
+
+    const state = replay(journal);
+
+    expect(state.products).toHaveLength(1);
+    expect(state.products[0]).toMatchObject({
+      name: 'Chickpeas',
+      brand: 'Acme',
+      category: '',
+      category_source: '',
+      ingredients_text: '',
+    });
+    // The use and the recount still do their work: 3 bought, 1 used, then 1 counted on the shelf.
+    expect(state.stock).toHaveLength(1);
+    expect(state.stock[0]).toMatchObject({
+      package_count: 1,
+      last_counted_at: '2026-11-20T09:15:00.000Z',
+    });
+    expect(state.movements.map((movement) => movement.action)).toEqual([
+      'add_purchase',
+      'use',
+      'recount',
+    ]);
+    expect(state.operations).toEqual(journal);
   });
 
   it('returns an empty state for an empty journal', () => {

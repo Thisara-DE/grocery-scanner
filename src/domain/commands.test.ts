@@ -576,6 +576,66 @@ describe('attach_scan command', () => {
   });
 });
 
+describe('ingredients text', () => {
+  it('ingredientsText over 4000 characters is refused', () => {
+    const parse = (text: string) =>
+      NewProductSchema.safeParse({ name: 'A', ingredientsText: text });
+
+    expect(parse('x'.repeat(4000)).success).toBe(true);
+    expect(parse('x'.repeat(4001)).success).toBe(false);
+  });
+});
+
+describe('set_category command', () => {
+  const validSet = {
+    action: 'set_category',
+    operationId: OPERATION_ID,
+    productId: 'p-1',
+    category: ' Canned beans ',
+    source: 'derived_estimate',
+  };
+
+  it('accepts a type from Claude or from a person, and trims the type', () => {
+    expect(CommandSchema.parse(validSet)).toMatchObject({ category: 'Canned beans' });
+    expect(CommandSchema.safeParse({ ...validSet, source: 'household_action' }).success).toBe(true);
+  });
+
+  it('refuses an empty type, one over 60 characters and an unknown source', () => {
+    expect(CommandSchema.safeParse({ ...validSet, category: '  ' }).success).toBe(false);
+    expect(CommandSchema.safeParse({ ...validSet, category: 'x'.repeat(61) }).success).toBe(false);
+    expect(messagesFor({ ...validSet, source: 'guess' })).toContain('Choose who set the type');
+  });
+});
+
+describe('clear_category command', () => {
+  const validClear = { action: 'clear_category', operationId: OPERATION_ID };
+
+  it('accepts one product, or every type Claude set', () => {
+    expect(CommandSchema.safeParse({ ...validClear, target: { productId: 'p-1' } }).success).toBe(
+      true,
+    );
+    expect(
+      CommandSchema.safeParse({ ...validClear, target: { allSortedByClaude: true } }).success,
+    ).toBe(true);
+  });
+
+  it('clear_category refuses both targets at once', () => {
+    const target = { productId: 'p-1', allSortedByClaude: true };
+
+    expect(messagesFor({ ...validClear, target })).toContain(
+      'Choose one product or every type Claude set',
+    );
+  });
+
+  it('refuses no target and allSortedByClaude: false', () => {
+    expect(CommandSchema.safeParse({ ...validClear, target: {} }).success).toBe(false);
+    expect(CommandSchema.safeParse(validClear).success).toBe(false);
+    expect(
+      CommandSchema.safeParse({ ...validClear, target: { allSortedByClaude: false } }).success,
+    ).toBe(false);
+  });
+});
+
 describe('update_product command', () => {
   const validUpdate = {
     action: 'update_product',
@@ -591,6 +651,13 @@ describe('update_product command', () => {
   it('accepts several changed fields', () => {
     const changes = { name: 'Chickpeas', netQuantity: 400, netUnit: 'g' };
     expect(CommandSchema.safeParse({ ...validUpdate, changes }).success).toBe(true);
+  });
+
+  it('update_product refuses ingredientsText', () => {
+    expect(
+      CommandSchema.safeParse({ ...validUpdate, changes: { ingredientsText: 'Chickpeas' } })
+        .success,
+    ).toBe(false);
   });
 
   it('rejects empty changes', () => {

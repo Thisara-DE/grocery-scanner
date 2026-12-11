@@ -4,7 +4,9 @@ import { Link, Route, Routes, useLocation } from 'react-router';
 import { AccountBar } from './components/AccountBar';
 import { DemoBanner } from './components/DemoBanner';
 import { AddPage } from './pages/AddPage';
-import { PantryPage } from './pages/PantryPage';
+import { CurrentStockTab } from './pages/CurrentStockTab';
+import { NotBuiltTab } from './pages/NotBuiltTab';
+import { PantryLayout } from './pages/PantryLayout';
 import { SignInPage } from './pages/SignInPage';
 import { StockPage } from './pages/StockPage';
 
@@ -29,7 +31,12 @@ export function App() {
       <main>
         <Routes>
           <Route path="/signin" element={<SignInPage />} />
-          <Route path="/" element={<PantryPage />} />
+          {/* The pantry page: one frame (header, search, tabs) around the page of each tab. */}
+          <Route element={<PantryLayout />}>
+            <Route index element={<CurrentStockTab />} />
+            <Route path="recipes" element={<NotBuiltTab message="Recipes are not built yet." />} />
+            <Route path="bogo" element={<NotBuiltTab message="Publix BOGO is not built yet." />} />
+          </Route>
           <Route path="/add" element={<AddPage />} />
           <Route path="/stock/:stockId" element={<StockPage />} />
           <Route path="*" element={<NotFoundPage />} />

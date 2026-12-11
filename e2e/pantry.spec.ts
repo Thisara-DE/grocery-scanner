@@ -11,6 +11,10 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 const CHICKPEAS_BARCODE = '036000291452';
 const LENTILS_BARCODE = '012345678905';
 const BLACK_BEANS_BARCODE = '5901234123457';
+const FROZEN_PEAS_BARCODE = '4006381333931';
+const CANNED_CORN_BARCODE = '5449000000996';
+const RICE_BARCODE = '9780201379624';
+const SOUP_BARCODE = '4012345678901';
 
 interface Lot {
   quantity: number;
@@ -72,26 +76,81 @@ async function addTwoLots(page: Page, name: string, barcode: string): Promise<vo
   await addLot(page, name, barcode, { quantity: 3, ...MARCH_2028 }, true);
 }
 
-/** The pantry page's block for one product. */
-function productBlock(page: Page, name: string): Locator {
-  return page.getByRole('region', { name, exact: true });
+/** The Current stock table. It is a real table on a desktop and stacked cards on a phone. */
+function stockTable(page: Page): Locator {
+  return page.getByRole('table', { name: 'Current stock' });
 }
 
-test('adding two lots of one scanned product shows one product with two rows and 5 in stock', async ({
+/**
+ * The table row of one product. A product with one entry has its name as a link; one with several
+ * has a button named "<name> <n> entries". Either way the row is found by that name.
+ */
+function stockRow(page: Page, name: string): Locator {
+  const nameLink = page.getByRole('link', { name, exact: true });
+  const entriesButton = page.getByRole('button', { name: new RegExp(`^${name} \\d+ entries$`) });
+  return stockTable(page)
+    .getByRole('row')
+    .filter({ has: nameLink.or(entriesButton) });
+}
+
+/** A cell of a row, found by its column heading. A phone's card shows the same cell as a line. */
+function cell(row: Locator, heading: string): Locator {
+  return row.locator(`td[data-label="${heading}"]`);
+}
+
+/** Opens a row's list of entries, the way a person does: the button in its Product cell. */
+async function openEntries(row: Locator): Promise<Locator> {
+  await row.getByRole('button', { name: /entries$/ }).click();
+  return row.getByRole('list');
+}
+
+/** The phone shows the place filter as a dropdown, a desktop as a row of buttons. */
+function isPhone(page: Page): boolean {
+  return (page.viewportSize()?.width ?? Infinity) < 640;
+}
+
+async function choosePlace(page: Page, place: string): Promise<void> {
+  if (isPhone(page)) {
+    await page.getByLabel('Place', { exact: true }).selectOption({ label: place });
+  } else {
+    await page.getByRole('group', { name: 'Place' }).getByRole('button', { name: place }).click();
+  }
+}
+
+async function expectPlaceChosen(page: Page, place: string): Promise<void> {
+  if (isPhone(page)) {
+    const chosen = page.getByLabel('Place', { exact: true }).locator('option:checked');
+    await expect(chosen).toHaveText(place);
+  } else {
+    const button = page.getByRole('group', { name: 'Place' }).getByRole('button', { name: place });
+    await expect(button).toHaveAttribute('aria-pressed', 'true');
+  }
+}
+
+/** Adds one lot of 1 of a new product in the given place, on the add page. */
+async function addProduct(page: Page, name: string, barcode: string, place: string): Promise<void> {
+  await page.goto('/add');
+  await page.getByLabel('Location', { exact: true }).fill(place);
+  await addLot(page, name, barcode, { quantity: 1, ...JUNE_2027 }, false);
+}
+
+test('adding two lots of one scanned product shows one row with 5 in stock and two entries', async ({
   page,
 }) => {
   await addTwoLots(page, 'Chickpeas', CHICKPEAS_BARCODE);
 
   await page.getByRole('link', { name: 'Back to the pantry' }).click();
 
-  await expect(page.getByRole('heading', { level: 2, name: 'Chickpeas', exact: true })).toHaveCount(
-    1,
-  );
-  const chickpeas = productBlock(page, 'Chickpeas');
-  await expect(chickpeas.getByText('5 in stock')).toBeVisible();
-  await expect(chickpeas.getByRole('listitem')).toHaveCount(2);
-  await expect(chickpeas.getByText('Best before Jun 2027')).toBeVisible();
-  await expect(chickpeas.getByText('Best before Mar 2028')).toBeVisible();
+  const chickpeas = stockRow(page, 'Chickpeas');
+  await expect(chickpeas).toHaveCount(1);
+  await expect(cell(chickpeas, 'Quantity')).toHaveText('5');
+  await expect(cell(chickpeas, 'Place')).toHaveText('Pantry');
+  await expect(cell(chickpeas, 'Earliest date')).toContainText('Best before Jun 2027');
+
+  const entries = await openEntries(chickpeas);
+  await expect(entries.getByRole('listitem')).toHaveCount(2);
+  await expect(entries.getByText('Best before Jun 2027')).toBeVisible();
+  await expect(entries.getByText('Best before Mar 2028')).toBeVisible();
 });
 
 test('using one from the June group leaves 4 in total, and undo brings it back to 5', async ({
@@ -99,37 +158,105 @@ test('using one from the June group leaves 4 in total, and undo brings it back t
 }) => {
   await addTwoLots(page, 'Lentils', LENTILS_BARCODE);
   await page.goto('/');
-  const lentils = productBlock(page, 'Lentils');
-  await expect(lentils.getByText('5 in stock')).toBeVisible();
+  await expect(cell(stockRow(page, 'Lentils'), 'Quantity')).toHaveText('5');
 
   // Use one from the June 2027 group.
-  await lentils.getByRole('link', { name: /Best before Jun 2027/ }).click();
+  const entries = await openEntries(stockRow(page, 'Lentils'));
+  await entries.getByRole('link', { name: /Best before Jun 2027/ }).click();
   await page.getByLabel('Quantity', { exact: true }).fill('1');
   await page.getByRole('button', { name: 'Use / remove' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Used 1' })).toBeVisible();
 
   await page.getByRole('link', { name: 'Back to the pantry' }).click();
-  await expect(lentils.getByText('4 in stock')).toBeVisible();
+  await expect(cell(stockRow(page, 'Lentils'), 'Quantity')).toHaveText('4');
 
   // Undo it from the history of that same group.
-  await lentils.getByRole('link', { name: /Best before Jun 2027/ }).click();
+  const again = await openEntries(stockRow(page, 'Lentils'));
+  await again.getByRole('link', { name: /Best before Jun 2027/ }).click();
   await page.getByRole('button', { name: 'Undo' }).first().click();
   await expect(page.getByRole('status').filter({ hasText: 'Undone' })).toBeVisible();
 
   await page.getByRole('link', { name: 'Back to the pantry' }).click();
-  await expect(lentils.getByText('5 in stock')).toBeVisible();
+  await expect(cell(stockRow(page, 'Lentils'), 'Quantity')).toHaveText('5');
 });
 
 test('the stock survives a reload', async ({ page }) => {
   await addTwoLots(page, 'Black beans', BLACK_BEANS_BARCODE);
   await page.goto('/');
-  await expect(productBlock(page, 'Black beans').getByText('5 in stock')).toBeVisible();
+  await expect(cell(stockRow(page, 'Black beans'), 'Quantity')).toHaveText('5');
 
   await page.reload();
 
-  const beans = productBlock(page, 'Black beans');
-  await expect(beans.getByText('5 in stock')).toBeVisible();
-  await expect(beans.getByRole('listitem')).toHaveCount(2);
+  const beans = stockRow(page, 'Black beans');
+  await expect(cell(beans, 'Quantity')).toHaveText('5');
+  const entries = await openEntries(beans);
+  await expect(entries.getByRole('listitem')).toHaveCount(2);
+});
+
+test('the three tabs are there and Recipes says it is not built yet', async ({ page }) => {
+  await page.goto('/');
+
+  const tabs = page.getByRole('navigation', { name: 'Pantry sections' });
+  await expect(tabs.getByRole('link')).toHaveText(['Current stock', 'Recipes', 'Publix BOGO']);
+  await expect(tabs.getByRole('link', { name: 'Current stock' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+
+  await tabs.getByRole('link', { name: 'Recipes' }).click();
+  await expect(page).toHaveURL(/\/recipes$/);
+  await expect(page.getByText('Recipes are not built yet.')).toBeVisible();
+  await expect(tabs.getByRole('link', { name: 'Recipes' })).toHaveAttribute('aria-current', 'page');
+
+  await tabs.getByRole('link', { name: 'Publix BOGO' }).click();
+  await expect(page).toHaveURL(/\/bogo$/);
+  await expect(page.getByText('Publix BOGO is not built yet.')).toBeVisible();
+});
+
+test('choosing a place narrows the table and survives a visit to a stock page and Back to the pantry', async ({
+  page,
+}) => {
+  await addProduct(page, 'Frozen peas', FROZEN_PEAS_BARCODE, 'Freezer');
+  await addProduct(page, 'Canned corn', CANNED_CORN_BARCODE, 'Garage');
+  await page.goto('/');
+  await expect(stockRow(page, 'Frozen peas')).toBeVisible();
+  await expect(stockRow(page, 'Canned corn')).toBeVisible();
+
+  await choosePlace(page, 'Freezer');
+
+  await expect(stockRow(page, 'Frozen peas')).toBeVisible();
+  await expect(stockRow(page, 'Canned corn')).toHaveCount(0);
+
+  // The choice is kept for the browser tab, so a stock page and back does not lose it.
+  await stockRow(page, 'Frozen peas').getByRole('link', { name: 'Frozen peas' }).click();
+  await page.getByRole('link', { name: 'Back to the pantry' }).click();
+
+  await expect(stockRow(page, 'Frozen peas')).toBeVisible();
+  await expect(stockRow(page, 'Canned corn')).toHaveCount(0);
+  await expectPlaceChosen(page, 'Freezer');
+});
+
+test('a new product shows "Not sorted" when sorting is off', async ({ page }) => {
+  await addProduct(page, 'Basmati rice', RICE_BARCODE, 'Pantry');
+  await page.goto('/');
+
+  // The e2e servers run with PRODUCT_SORTING=off, so nobody is working on it either.
+  await expect(cell(stockRow(page, 'Basmati rice'), 'Type')).toHaveText('Not sorted');
+});
+
+test('saving a type on the stock page shows it in the table', async ({ page }) => {
+  await addProduct(page, 'Tomato soup', SOUP_BARCODE, 'Pantry');
+  await page.goto('/');
+  await expect(cell(stockRow(page, 'Tomato soup'), 'Type')).toHaveText('Not sorted');
+
+  await stockRow(page, 'Tomato soup').getByRole('link', { name: 'Tomato soup' }).click();
+  await page.getByRole('combobox', { name: 'Type' }).selectOption({ label: 'New type…' });
+  await page.getByRole('textbox', { name: 'New type' }).fill('Soups');
+  await page.getByRole('button', { name: 'Save type' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Type saved' })).toBeVisible();
+
+  await page.getByRole('link', { name: 'Back to the pantry' }).click();
+  await expect(cell(stockRow(page, 'Tomato soup'), 'Type')).toHaveText('Soups');
 });
 
 test('sending the same add twice through the API raises the total once', async ({ request }) => {

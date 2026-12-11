@@ -4,7 +4,12 @@
 
 import type { z } from 'zod';
 import { readBarcode, type BarcodeReading } from '../domain/barcode';
-import { CommandSchema, NewProductSchema, type Command } from '../domain/commands';
+import {
+  CommandSchema,
+  MAX_INGREDIENTS_LENGTH,
+  NewProductSchema,
+  type Command,
+} from '../domain/commands';
 import type { LookupResult } from '../server/lookup';
 import { draftFromBarcodeDate, toDateInput, type DateDraft } from './dateDraft';
 import { describeDate } from './dates';
@@ -47,6 +52,8 @@ export type ProductDraft =
       sizeUnit: NetUnit;
       sourceType: 'manual_label' | 'product_database';
       sourceRef: string;
+      /** From the catalog lookup, '' for a hand-typed product. The person never sees or edits it. */
+      ingredientsText: string;
       /** One-line notes to show above the fields: where they came from, or why they are empty. */
       notes: string[];
     };
@@ -94,6 +101,9 @@ function productFrom(result: LookupResult | null, notes: string[]): ProductDraft
       sizeUnit: unit ?? 'g',
       sourceType: 'product_database',
       sourceRef: found.source_ref,
+      // The command schema refuses text over the limit, so a long catalog text is cut here, not
+      // allowed to make the whole add fail.
+      ingredientsText: found.ingredients_text.slice(0, MAX_INGREDIENTS_LENGTH),
       notes: [FROM_CATALOG_NOTE],
     };
   }
@@ -106,6 +116,7 @@ function productFrom(result: LookupResult | null, notes: string[]): ProductDraft
     sizeUnit: 'g',
     sourceType: 'manual_label',
     sourceRef: '',
+    ingredientsText: '',
     notes,
   };
 }
@@ -259,6 +270,7 @@ function addCommandInput(entry: EntryDraft, mode: AddMode, location: string) {
             ...(entry.scans[0] === undefined ? {} : { barcode: entry.scans[0] }),
             sourceType: product.sourceType,
             ...(product.sourceRef === '' ? {} : { sourceRef: product.sourceRef }),
+            ...(product.ingredientsText === '' ? {} : { ingredientsText: product.ingredientsText }),
           },
         };
 

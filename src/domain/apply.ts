@@ -7,6 +7,7 @@
 
 import { applyAdd } from './apply-add';
 import { RuleError, type RuleCode } from './apply-helpers';
+import { applyClearCategory, applySetCategory } from './apply-category';
 import { applyAttachScan, applyRecount, applyUndo, applyUse } from './apply-stock';
 import { CommandSchema, type Command } from './commands';
 import { emptyState, type OperationRecord, type PantryState, type ProductRecord } from './records';
@@ -47,6 +48,10 @@ function applyToRows(state: PantryState, command: Command, occurredAt: string): 
       return applyAttachScan(state, command, occurredAt);
     case 'update_product':
       return applyUpdateProduct(state, command, occurredAt);
+    case 'set_category':
+      return applySetCategory(state, command);
+    case 'clear_category':
+      return applyClearCategory(state, command);
     default:
       return assertNever(command);
   }
@@ -71,7 +76,11 @@ function applyUpdateProduct(
   if (changes.name !== undefined) edits.name = changes.name;
   if (changes.brand !== undefined) edits.brand = changes.brand;
   if (changes.variant !== undefined) edits.variant = changes.variant;
-  if (changes.category !== undefined) edits.category = changes.category;
+  if (changes.category !== undefined) {
+    edits.category = changes.category;
+    // Editing the type by hand is a person's choice, even when Claude had filled it in.
+    edits.category_source = changes.category === '' ? '' : 'household_action';
+  }
   if (changes.foodForm !== undefined) edits.food_form = changes.foodForm;
   if (changes.netQuantity !== undefined) edits.net_quantity = changes.netQuantity;
   if (changes.netUnit !== undefined) edits.net_unit = changes.netUnit;

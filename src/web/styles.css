@@ -178,7 +178,6 @@ button:disabled {
 @media (prefers-reduced-motion: no-preference) {
   button,
   .button,
-  .stock-row,
   input,
   select,
   .choice {
@@ -263,6 +262,47 @@ input[aria-invalid='true'] {
   font-size: 0.875rem;
 }
 
+/* The tab bar. Each tab keeps the touch height; the current one is told apart by an underline
+   in the accent colour (3:1 or more against the page in both themes) and darker, bolder text,
+   so it never relies on colour alone. */
+.tabs {
+  display: flex;
+  margin-bottom: 1.25rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.tabs a {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--touch-target);
+  padding: 0 0.75rem;
+  /* The underline sits on top of the bar's own border line. */
+  margin-bottom: -1px;
+  border-bottom: 3px solid transparent;
+  color: var(--muted);
+  font-weight: 600;
+  text-align: center;
+  text-decoration: none;
+}
+
+.tabs a[aria-current='page'] {
+  border-bottom-color: var(--accent);
+  color: var(--text);
+}
+
+@media (hover: hover) {
+  .tabs a:hover {
+    color: var(--text);
+  }
+}
+
+/* Drawn inside the tab: outside, the ring would cover the underline and the next tab. */
+.tabs a:focus-visible {
+  outline-offset: -3px;
+}
+
 .banner {
   display: flex;
   flex-wrap: wrap;
@@ -282,6 +322,16 @@ input[aria-invalid='true'] {
   font-weight: 600;
 }
 
+/* A calm note in the page, for something that is not an error: the warning colours, no button. */
+.notice {
+  margin: 0 0 1rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--warning-border);
+  border-radius: var(--radius-card);
+  background: var(--warning-background);
+  color: var(--warning-text);
+}
+
 /* Stays at the top of every page while the server is showing demo data. */
 .demo-banner {
   position: sticky;
@@ -296,9 +346,7 @@ input[aria-invalid='true'] {
   font-weight: 600;
 }
 
-/* Cards: one per product on the pantry page, one per part of the stock page, the item being
-   added, and the sign-in box. */
-.product,
+/* Cards: one per part of the stock page, the item being added, and the sign-in box. */
 .stock-section,
 .entry,
 .sign-in {
@@ -309,79 +357,191 @@ input[aria-invalid='true'] {
   box-shadow: var(--shadow);
 }
 
-.product + .product {
-  margin-top: 0.75rem;
+/* Current stock: the place and type filters. A row of buttons on a wide screen; on a phone,
+   two dropdowns (see StockFilters). The chosen button is filled, and says so with aria-pressed
+   too, so it never rests on colour alone. */
+.stock-filters {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
 }
 
-.product-details {
-  margin: 0;
-  color: var(--muted);
+.filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.filter-row button {
+  padding: 0 0.875rem;
+  border-radius: 999px;
   font-size: 0.9rem;
 }
 
-.product-total {
-  margin: 0.25rem 0 0.75rem;
-  color: var(--muted);
-  font-size: 0.9rem;
-  font-variant-numeric: tabular-nums;
+.filter-row button[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-text);
 }
 
-.product-total span:first-child {
-  color: var(--text);
+@media (hover: hover) {
+  .filter-row button[aria-pressed='true']:hover:not(:disabled) {
+    background: var(--accent-hover);
+  }
+}
+
+.filter-select {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+
+.filter-select label {
+  font-size: 0.95rem;
   font-weight: 600;
 }
 
-/* The stock rows of one product: a list inside the card, split by thin lines, reaching the
-   card's edges. */
-.stock-rows {
-  margin: 0 -1rem -1rem;
+/* Current stock: the table. On a phone (below) each row becomes a card. */
+.stock-table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.stock-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.stock-table th {
   padding: 0;
+  text-align: left;
+}
+
+.stock-table td {
+  padding: 0.5rem 0.75rem;
   border-top: 1px solid var(--border);
+  vertical-align: middle;
+}
+
+/* Numbers line up on the right, the same way in the heading and the cells. */
+.stock-table .num {
+  text-align: right;
+}
+
+/* A heading is a button that sorts by its column. It is drawn flat, like a heading, with a small
+   arrow that says "sortable"; the sorted column's arrow shows the direction. */
+.sort-button {
+  justify-content: flex-start;
+  width: 100%;
+  padding: 0 0.75rem;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 650;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.stock-table th.num .sort-button {
+  justify-content: flex-end;
+}
+
+.sort-button::after {
+  content: '\2195';
+  content: '\2195' / '';
+}
+
+.stock-table th[aria-sort] .sort-button {
+  color: var(--text);
+}
+
+.stock-table th[aria-sort='ascending'] .sort-button::after {
+  content: '\2191';
+  content: '\2191' / '';
+}
+
+.stock-table th[aria-sort='descending'] .sort-button::after {
+  content: '\2193';
+  content: '\2193' / '';
+}
+
+/* Wide screens only: on a phone the headings are chips with their own colours. */
+@media (hover: hover) and (min-width: 640px) {
+  .stock-table .sort-button:hover:not(:disabled) {
+    background: var(--surface-subtle);
+    color: var(--text);
+  }
+}
+
+/* Drawn inside the heading: outside, the ring would be cut off by the table's edge. */
+.sort-button:focus-visible {
+  outline-offset: -3px;
+}
+
+/* The product name keeps the touch height, so a row is always easy to hit. */
+.product-cell a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch-target);
+  font-weight: 600;
+}
+
+.entries-toggle {
+  justify-content: flex-start;
+  gap: 0.5rem;
+  text-align: left;
+}
+
+.entry-count {
+  font-size: 0.85rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.product-lot {
+  display: block;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+/* A product's entries, opened by the button above. Each is a link to its stock page. */
+.entry-list {
+  margin: 0.5rem 0 0;
+  padding: 0;
   list-style: none;
 }
 
-.stock-rows li + li {
-  border-top: 1px solid var(--border);
+.entry-list li {
+  padding: 0.25rem 0;
 }
 
-.stock-row {
+/* The edge between two entries, as clear as the edge of a field. */
+.entry-list li + li {
+  border-top: 1px solid var(--field-border);
+}
+
+.entry-link {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.25rem 0.75rem;
-  position: relative;
-  min-height: 3.25rem;
-  padding: 0.625rem 2.5rem 0.625rem 1rem;
-  color: inherit;
-  font-variant-numeric: tabular-nums;
-  text-decoration: none;
+  min-height: var(--touch-target);
 }
 
-/* A chevron says "this opens", drawn with borders so it needs no icon file. */
-.stock-row::after {
-  content: '';
-  position: absolute;
-  top: 50%;
-  right: 1.1rem;
-  width: 0.5rem;
-  height: 0.5rem;
-  border-top: 2px solid var(--muted);
-  border-right: 2px solid var(--muted);
-  transform: translateY(-50%) rotate(45deg);
+/* "Sorting…" and "Not sorted" read quieter than a real type. */
+.type-missing {
+  color: var(--muted);
 }
 
-.stock-rows li:last-child .stock-row {
-  border-radius: 0 0 var(--radius-card) var(--radius-card);
-}
-
-@media (hover: hover) {
-  .stock-row:hover {
-    background: var(--surface-subtle);
-  }
-}
-
-.stock-row:focus-visible {
-  outline-offset: -3px;
+.stock-table td > .badge {
+  margin-left: 0.5rem;
+  white-space: nowrap;
 }
 
 .stock-location {
@@ -403,6 +563,117 @@ input[aria-invalid='true'] {
   border-color: var(--error-border);
   background: var(--error-background);
   color: var(--error-text);
+}
+
+/* Under 640px the table becomes a list of cards: every row a card, every cell a line that reads
+   its column name from data-label. The headings stay, as a row of sort buttons. */
+@media (max-width: 639px) {
+  .stock-table-wrap {
+    overflow: visible;
+    border: 0;
+    background: none;
+    box-shadow: none;
+  }
+
+  .stock-table,
+  .stock-table tbody {
+    display: block;
+  }
+
+  .stock-table thead tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    margin-bottom: 0.75rem;
+  }
+
+  .stock-table thead tr::before {
+    content: 'Sort by';
+    color: var(--muted);
+    font-size: 0.9rem;
+    font-weight: 600;
+  }
+
+  .stock-table th {
+    display: block;
+  }
+
+  .sort-button {
+    width: auto;
+    border: 1px solid var(--field-border);
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+
+  .stock-table th.num .sort-button {
+    justify-content: flex-start;
+  }
+
+  /* The global hover colour is the filled button's; a chip needs its own, with readable text. */
+  .stock-table th:not([aria-sort]) .sort-button:hover:not(:disabled) {
+    background: var(--accent-soft-hover);
+  }
+
+  .stock-table th[aria-sort] .sort-button:hover:not(:disabled) {
+    background: var(--accent-hover);
+  }
+
+  .stock-table th[aria-sort] .sort-button {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: var(--accent-text);
+  }
+
+  .stock-table tbody tr {
+    display: block;
+    margin-bottom: 0.75rem;
+    padding: 0.75rem 1rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+    background: var(--surface);
+    box-shadow: var(--shadow);
+  }
+
+  .stock-table td {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+    padding: 0.25rem 0;
+    border: 0;
+    text-align: right;
+  }
+
+  /* The column name, pushed to the left; the value sits on the right. */
+  .stock-table td::before {
+    content: attr(data-label);
+    flex: none;
+    margin-right: auto;
+    color: var(--muted);
+    font-size: 0.85rem;
+    text-align: left;
+  }
+
+  .stock-table td:empty {
+    display: none;
+  }
+
+  /* The product is the card's title, so it needs no label. */
+  .stock-table td.product-cell {
+    display: block;
+    padding-top: 0;
+    font-size: 1.05rem;
+    text-align: left;
+  }
+
+  .stock-table td.product-cell::before {
+    display: none;
+  }
+
+  .entries-toggle {
+    width: 100%;
+  }
 }
 
 /* Forms. */
@@ -731,17 +1002,20 @@ fieldset > .choice:has(input:checked) {
     padding: 1.5rem 1rem 4rem;
   }
 
-  .product,
+  /* The pantry page holds a six-column table, so it gets a wider column (and the account bar
+     above it, to stay in line). Add, Stock and Sign in keep the narrow one. */
+  body:has(.pantry-page) main,
+  body:has(.pantry-page) .account-bar {
+    max-width: 64rem;
+  }
+
+  /* A search box as wide as the table would be a long way to reach. */
+  .pantry-page .search {
+    max-width: 32rem;
+  }
+
   .stock-section,
   .entry {
     padding: 1.25rem;
-  }
-
-  .stock-rows {
-    margin: 0 -1.25rem -1.25rem;
-  }
-
-  .stock-row {
-    padding-left: 1.25rem;
   }
 }

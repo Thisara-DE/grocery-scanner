@@ -27,6 +27,7 @@ const RULE_CODES = [
   'not_undoable',
   'already_undone',
   'undo_would_go_negative',
+  'category_set_by_person',
 ];
 
 describe('messageFor', () => {
@@ -35,6 +36,12 @@ describe('messageFor', () => {
 
     expect(message).not.toBe(FALLBACK);
     expect(message).toMatch(/^[A-Z].*[.]$/);
+  });
+
+  it('category_set_by_person has a message', () => {
+    expect(messageFor('category_set_by_person')).toBe(
+      'Someone has already chosen a type for that product.',
+    );
   });
 
   it('falls back to a generic sentence for an unknown code', () => {

@@ -1,5 +1,5 @@
-// The actions on the stock page: use / remove, recount, attach a barcode and undo. The page itself
-// only draws them.
+// The actions on the stock page: use / remove, recount, change the type, attach a barcode and
+// undo. The page itself only draws them.
 //
 // The same two rules as the add-groceries page keep a shaky connection from doing damage:
 //  - an action has ONE operation id, used for every attempt until it succeeds, so a retry after
@@ -12,7 +12,9 @@
 import { useRef, useState } from 'react';
 import {
   AttachScanCommandSchema,
+  ClearCategoryCommandSchema,
   RecountCommandSchema,
+  SetCategoryCommandSchema,
   UndoCommandSchema,
   UseCommandSchema,
   type Command,
@@ -25,7 +27,7 @@ import { usePantry } from './usePantry';
 export type UseReason = Extract<Command, { action: 'use' }>['reason'];
 
 /** Which part of the page a failed send belongs to, so its message appears there. */
-export type ActionName = 'use' | 'recount' | 'attach' | 'undo';
+export type ActionName = 'use' | 'recount' | 'type' | 'attach' | 'undo';
 
 const USED_WORDS: Record<UseReason, string> = {
   used: 'Used',
@@ -49,6 +51,7 @@ export function useStockActions(stockId: string, count: number) {
   const [counted, setCountedText] = useState('');
   const [quantityError, setQuantityError] = useState<string | undefined>();
   const [countedError, setCountedError] = useState<string | undefined>();
+  const [typeError, setTypeError] = useState<string | undefined>();
   const [failure, setFailure] = useState<{ action: ActionName; message: string } | null>(null);
   const [confirmation, setConfirmation] = useState('');
   const [saving, setSaving] = useState(false);
@@ -162,6 +165,50 @@ export function useStockActions(stockId: string, count: number) {
     );
   }
 
+  /** Saves the type a person chose. Whoever set it before, a person's choice wins. */
+  async function saveType(productId: string, category: string) {
+    const parsed = SetCategoryCommandSchema.omit({ operationId: true }).safeParse({
+      action: 'set_category',
+      productId,
+      category,
+      source: 'household_action',
+    });
+    if (!parsed.success) {
+      // An empty new type lands here: nothing is sent.
+      setTypeError(parsed.error.issues[0]?.message);
+      return;
+    }
+    setTypeError(undefined);
+    const { data } = parsed;
+    // The type is part of the retry key: the same type retried keeps its id, but a different
+    // type is a different operation.
+    await send(
+      'type',
+      `type:${productId}:${data.category}`,
+      (operationId) => ({ ...data, operationId }),
+      () => 'Type saved',
+    );
+  }
+
+  /** Empties the product's type, even one a person chose, so Claude sorts it afresh. */
+  async function sortAgain(productId: string) {
+    const parsed = ClearCategoryCommandSchema.omit({ operationId: true }).safeParse({
+      action: 'clear_category',
+      target: { productId },
+    });
+    if (!parsed.success) {
+      setFailure({ action: 'type', message: messageFor('invalid_request') });
+      return;
+    }
+    const { data } = parsed;
+    await send(
+      'type',
+      `sort-again:${productId}`,
+      (operationId) => ({ ...data, operationId }),
+      () => 'Claude will sort it again',
+    );
+  }
+
   /** `raw` is exactly what the scanner typed: scanned text is data, never trimmed or cleaned. */
   async function attach(raw: string) {
     const parsed = AttachScanCommandSchema.omit({ operationId: true }).safeParse({
@@ -211,11 +258,15 @@ export function useStockActions(stockId: string, count: number) {
     setCounted,
     quantityError,
     countedError,
+    typeError,
+    clearTypeError: () => setTypeError(undefined),
     failure,
     confirmation,
     saving,
     use,
     recount,
+    saveType,
+    sortAgain,
     attach,
     undo,
   };

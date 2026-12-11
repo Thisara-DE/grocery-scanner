@@ -25,6 +25,25 @@ TypeScript all the way down: a [Fastify](https://fastify.dev) server, a React ap
 out. It ships as one Docker image and lives on [Railway](https://railway.com), with the pantry on a
 persistent volume.
 
+## Product sorting
+
+The Current stock tab groups products by type ("Soups", "Frozen meals"). You can set a product's
+type yourself, and a background sorter on the server fills in the rest: it asks Claude, one product
+at a time, which type fits, and saves the answer. It never replaces a type you chose, and saving,
+scanning and counting never wait for it. Without sorting, products simply show "Not sorted".
+
+Three settings control it:
+
+- `ANTHROPIC_API_KEY`: your key for the Claude API. Set it in Railway (or your own `.env`), and
+  never commit it. Sorting stays off while it is not set.
+- `PRODUCT_SORT_MODEL`: the Claude model that sorts. Defaults to `claude-opus-5-5`;
+  `claude-haiku-5-5` is the cheaper option.
+- `PRODUCT_SORTING`: `on` or `off`, default `on`. `off` stops sorting even when a key is set.
+
+`npm run sort-check` is a manual check that sorts about twenty sample products with each model and
+prints the answers, so you can judge them. It calls the real Claude API (and so costs money),
+which is why no automated test does. It needs `ant auth login` or your own key in `.env`.
+
 ## Try it on your computer
 
 You need Node.js 22.12 or newer.

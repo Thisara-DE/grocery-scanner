@@ -11,7 +11,8 @@ export type RuleCode =
   | 'unknown_operation'
   | 'not_undoable'
   | 'already_undone'
-  | 'undo_would_go_negative';
+  | 'undo_would_go_negative'
+  | 'category_set_by_person';
 
 /** A command that is well formed but that the pantry cannot do right now (see `code`). */
 export class RuleError extends Error {

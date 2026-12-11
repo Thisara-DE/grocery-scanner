@@ -1,0 +1,20 @@
+[
+  {
+    "operation_id": "00000000-0000-4000-8000-000000000001",
+    "action": "add",
+    "occurred_at": "2026-11-02T10:00:00.000Z",
+    "payload_json": "{\"action\":\"add\",\"operationId\":\"00000000-0000-4000-8000-000000000001\",\"mode\":\"purchase\",\"product\":{\"newProduct\":{\"name\":\"Chickpeas\",\"brand\":\"Acme\",\"netQuantity\":400,\"netUnit\":\"g\",\"barcode\":\"036000291452\"}},\"quantity\":3,\"location\":\"Pantry\",\"dates\":[{\"dateKind\":\"best_before\",\"precision\":\"month\",\"normalizedDate\":\"2027-06\",\"sourceType\":\"manual_label\"}],\"scans\":[]}"
+  },
+  {
+    "operation_id": "00000000-0000-4000-8000-000000000002",
+    "action": "use",
+    "occurred_at": "2026-11-05T18:30:00.000Z",
+    "payload_json": "{\"action\":\"use\",\"operationId\":\"00000000-0000-4000-8000-000000000002\",\"stockId\":\"stk_00000000-0000-4000-8000-000000000001\",\"quantity\":1,\"reason\":\"used\"}"
+  },
+  {
+    "operation_id": "00000000-0000-4000-8000-000000000003",
+    "action": "recount",
+    "occurred_at": "2026-11-20T09:15:00.000Z",
+    "payload_json": "{\"action\":\"recount\",\"operationId\":\"00000000-0000-4000-8000-000000000003\",\"stockId\":\"stk_00000000-0000-4000-8000-000000000001\",\"countedQuantity\":1}"
+  }
+]
