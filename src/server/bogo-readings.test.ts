@@ -327,6 +327,55 @@ describe('BogoReadings: calls to the reader', () => {
     expect(summary.pagesRead).toEqual([6]);
   });
 
+  it('a page that is read fine is still refused after six calls, without a call to the reader (F30)', async () => {
+    const { readings, reader } = await setup();
+    const { readingId } = readings.start();
+
+    // The same page sent again and again, as a stuck retry loop or a second device would.
+    for (let call = 1; call <= 6; call += 1) {
+      await readings.readPage(readingId, 5, JPEG);
+    }
+    expect(reader.calls).toHaveLength(6);
+
+    expect(await codeOf(readings.readPage(readingId, 5, JPEG))).toBe('page_tries_used');
+    expect(await codeOf(readings.readPage(readingId, 5, JPEG))).toBe('page_tries_used');
+    expect(reader.calls).toHaveLength(6);
+
+    // The ceiling is the page's: another page still reads, and the page's items are kept.
+    const summary = await readings.readPage(readingId, 6, JPEG);
+    expect(summary.pagesRead).toEqual([5, 6]);
+  });
+
+  it('a page read once and sent again after a lost answer still gets its three tries (F30)', async () => {
+    const { readings, reader } = await setup();
+    reader.script(ok([found('Fine')]), failure('other'), failure('other'));
+    const { readingId } = readings.start();
+
+    await readings.readPage(readingId, 5, JPEG); // the answer was lost on the way back
+    expect(await codeOf(readings.readPage(readingId, 5, JPEG))).toBe('page_failed');
+    expect(await codeOf(readings.readPage(readingId, 5, JPEG))).toBe('page_failed');
+
+    // The page's third failed try: it reaches the reader although it is the fourth call.
+    const summary = await readings.readPage(readingId, 5, JPEG);
+    expect(reader.calls).toHaveLength(4);
+    expect(summary.pagesRead).toEqual([5]);
+  });
+
+  it('calls answered as unavailable do not count against the ceiling of a page (F30)', async () => {
+    const { readings, reader } = await setup();
+    const { readingId } = readings.start();
+    reader.script(...Array.from({ length: 8 }, () => unavailable));
+
+    for (let attempt = 1; attempt <= 8; attempt += 1) {
+      expect(await codeOf(readings.readPage(readingId, 2, JPEG))).toBe('claude_unavailable');
+    }
+
+    // Claude is back: the page reads, and has all its calls left.
+    const summary = await readings.readPage(readingId, 2, JPEG);
+    expect(summary.pagesRead).toEqual([2]);
+    expect(reader.calls).toHaveLength(9);
+  });
+
   it('an unavailable reader is claude_unavailable, is not a try, and keeps the pages already read', async () => {
     const { readings, reader } = await setup();
     const { readingId } = readings.start();

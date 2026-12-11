@@ -58,6 +58,12 @@ const IDLE_LIMIT_MS = 30 * 60_000;
 const MAX_CALLS_AT_ONCE = 3;
 /** Calls that reached the reader and failed, for one page. */
 const MAX_TRIES_PER_PAGE = 3;
+/**
+ * Calls that reached the reader, failed or not, for one page: three tries, each of which may be
+ * sent once more after an answer that was lost on its way back (the call still finished and cost
+ * money). Without this a page read fine could be read again for ever.
+ */
+const MAX_CALLS_PER_PAGE = 6;
 /** Request failures in a row after which Claude is taken to be not working (an empty credit balance is a 400). */
 const MAX_REQUEST_FAILURES_IN_A_ROW = 3;
 
@@ -67,6 +73,8 @@ interface Reading {
   pages: Map<number, PageReading>;
   /** Failed tries, by page number. A page that is read cleans its count. */
   tries: Map<number, number>;
+  /** Calls made to the reader, by page number. A page that is read keeps its count. */
+  calls: Map<number, number>;
   requestFailuresInARow: number;
   lastUsed: number;
   /** The save in progress, so a double tap on Save shares it instead of saving twice. */
@@ -96,6 +104,7 @@ export class BogoReadings {
       id: this.deps.newId(),
       pages: new Map(),
       tries: new Map(),
+      calls: new Map(),
       requestFailuresInARow: 0,
       lastUsed: this.deps.now(),
       saving: null,
@@ -117,6 +126,8 @@ export class BogoReadings {
       // may have used up its tries in another call.
       this.requireCurrent(reading);
       this.requireTryLeft(reading, page);
+      // Counted before the call starts, so two sends of one page at once cannot both pass the last slot.
+      reading.calls.set(page, (reading.calls.get(page) ?? 0) + 1);
 
       const snapshot = this.deps.pantry.snapshot();
       const context = { page, groups: bogoGroups(snapshot.products), today: snapshot.today };
@@ -192,8 +203,9 @@ export class BogoReadings {
       return await this.deps.reader.read(jpeg, context);
     } catch (error) {
       if (error instanceof BogoUnavailableError) {
-        // No page can be read now, whatever the page: not a try for this one.
+        // No page can be read now, whatever the page: not a try, and not a call, for this one.
         reading.requestFailuresInARow = 0;
+        this.giveBackCall(reading, page);
         throw new ReadingError('claude_unavailable');
       }
       if (error instanceof BogoCallFailedError) {
@@ -206,6 +218,7 @@ export class BogoReadings {
           // An unavailable answer is not a try, so this call's try is given back. Otherwise a page
           // retried through an empty credit balance would be out of tries after the top-up.
           reading.tries.set(page, (reading.tries.get(page) ?? 1) - 1);
+          this.giveBackCall(reading, page);
           throw new ReadingError('claude_unavailable');
         }
         throw new ReadingError('page_failed');
@@ -234,10 +247,19 @@ export class BogoReadings {
     if (this.reading !== reading) throw new ReadingError('reading_gone');
   }
 
+  /** The same answer for both ceilings: the page has been tried too many times. */
   private requireTryLeft(reading: Reading, page: number): void {
-    if ((reading.tries.get(page) ?? 0) >= MAX_TRIES_PER_PAGE) {
+    if (
+      (reading.tries.get(page) ?? 0) >= MAX_TRIES_PER_PAGE ||
+      (reading.calls.get(page) ?? 0) >= MAX_CALLS_PER_PAGE
+    ) {
       throw new ReadingError('page_tries_used');
     }
+  }
+
+  /** An unavailable answer is not a call against the page's ceiling, as it is not a try. */
+  private giveBackCall(reading: Reading, page: number): void {
+    reading.calls.set(page, Math.max(0, (reading.calls.get(page) ?? 1) - 1));
   }
 
   private async takeSlot(): Promise<void> {
