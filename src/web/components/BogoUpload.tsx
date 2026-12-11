@@ -128,7 +128,7 @@ function Step({
       );
 
     case 'summary': {
-      const { summary, draft, failed } = state;
+      const { summary, draft, failed, noRetry = [] } = state;
       const none = summary.itemCount === 0;
       return (
         <>
@@ -138,14 +138,17 @@ function Step({
                 <li key={page} className="bogo-failed">
                   <p id={`bogo-page-${page}`}>{`Page ${page} could not be read.`}</p>
                   <div className="bogo-buttons">
-                    <button
-                      type="button"
-                      className="secondary"
-                      aria-describedby={`bogo-page-${page}`}
-                      onClick={() => upload.retryPage(page)}
-                    >
-                      Try again
-                    </button>
+                    {/* The last try is used up: only leaving the page out is left. */}
+                    {!noRetry.includes(page) && (
+                      <button
+                        type="button"
+                        className="secondary"
+                        aria-describedby={`bogo-page-${page}`}
+                        onClick={() => upload.retryPage(page)}
+                      >
+                        Try again
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="secondary"

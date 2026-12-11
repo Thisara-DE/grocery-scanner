@@ -134,6 +134,29 @@ async function answerAll(view: Setup) {
   }
 }
 
+/** Two pages: page 1 is read, page 2 fails twice in a row (its automatic send and retry). */
+async function pageTwoFailsTwice(view: Setup) {
+  await choose(view);
+  await waitFor(() => expect(unanswered()).toHaveLength(2));
+  await act(async () =>
+    unanswered()
+      .find((call) => call.page === 1)
+      ?.ok(),
+  );
+  await act(async () =>
+    unanswered()
+      .find((call) => call.page === 2)
+      ?.fail('page_failed'),
+  );
+  await waitFor(() => expect(unanswered().some((call) => call.page === 2)).toBe(true));
+  await act(async () =>
+    unanswered()
+      .find((call) => call.page === 2)
+      ?.fail('page_failed'),
+  );
+  await waitFor(() => expect(view.result.current.state.step).toBe('summary'));
+}
+
 describe('useBogoUpload: sending the pages', () => {
   it('sends at most three pages at once and never one page twice at the same time', async () => {
     pageCount = 8;
@@ -163,45 +186,20 @@ describe('useBogoUpload: sending the pages', () => {
     });
   });
 
-  it('sends a page again after page_failed, until the server says its tries are used', async () => {
+  it('sends a failing page twice, then lists it and keeps the third try for Try again', async () => {
     pageCount = 2;
     const view = setup();
-    await choose(view);
-    await waitFor(() => expect(unanswered()).toHaveLength(2));
+    await pageTwoFailsTwice(view);
 
-    const pageOne = unanswered().find((call) => call.page === 1);
-    await act(async () => pageOne?.ok());
-    for (const code of ['page_failed', 'page_failed', 'page_failed', 'page_tries_used']) {
-      const current = unanswered().find((call) => call.page === 2);
-      await act(async () => current?.fail(code));
-      await waitFor(() => {
-        if (code !== 'page_tries_used') expect(unanswered().some((c) => c.page === 2)).toBe(true);
-      });
-    }
-
-    await waitFor(() => expect(view.result.current.state.step).toBe('summary'));
-    expect(calls.filter((call) => call.page === 2)).toHaveLength(4);
+    expect(calls.filter((call) => call.page === 2)).toHaveLength(2);
     expect(view.result.current.state).toMatchObject({ failed: [2], summary: { pagesRead: [1] } });
+    expect(view.result.current.state).not.toHaveProperty('noRetry');
   });
 
-  it('gives a failed page another go with retryPage, and lists no page when it is read', async () => {
+  it('sends the page once more on Try again, and lists no page when it is read', async () => {
     pageCount = 2;
     const view = setup();
-    await choose(view);
-    await waitFor(() => expect(unanswered()).toHaveLength(2));
-    await act(async () =>
-      unanswered()
-        .find((call) => call.page === 1)
-        ?.ok(),
-    );
-    await act(async () =>
-      unanswered()
-        .find((call) => call.page === 2)
-        ?.fail('page_tries_used'),
-    );
-    await waitFor(() =>
-      expect(view.result.current.state).toMatchObject({ step: 'summary', failed: [2] }),
-    );
+    await pageTwoFailsTwice(view);
 
     await act(async () => {
       view.result.current.retryPage(2);
@@ -211,8 +209,39 @@ describe('useBogoUpload: sending the pages', () => {
     await act(async () => unanswered()[0]?.ok());
 
     await waitFor(() => expect(view.result.current.state.step).toBe('summary'));
+    expect(calls.filter((call) => call.page === 2)).toHaveLength(3);
     expect(view.result.current.state).toMatchObject({ failed: [], summary: { pagesRead: [1, 2] } });
   });
+
+  it.each(['page_failed', 'page_tries_used'])(
+    'offers no more tries when the last one fails with %s, and Save without it still works',
+    async (code) => {
+      pageCount = 2;
+      const view = setup();
+      await pageTwoFailsTwice(view);
+      await act(async () => {
+        view.result.current.retryPage(2);
+      });
+      await waitFor(() => expect(unanswered()).toHaveLength(1));
+      await act(async () => unanswered()[0]?.fail(code));
+      await waitFor(() => expect(view.result.current.state.step).toBe('summary'));
+
+      // Sent three times in all, and listed with no try left.
+      expect(calls.filter((call) => call.page === 2)).toHaveLength(3);
+      expect(view.result.current.state).toMatchObject({ failed: [2], noRetry: [2] });
+
+      await act(async () => {
+        view.result.current.retryPage(2);
+      });
+      expect(calls.filter((call) => call.page === 2)).toHaveLength(3);
+      expect(view.result.current.state.step).toBe('summary');
+
+      await act(async () => {
+        view.result.current.saveWithout(2);
+      });
+      expect(view.result.current.state).toMatchObject({ step: 'summary', failed: [] });
+    },
+  );
 
   it('counts a page whose picture cannot be made as failed, and sends nothing for it', async () => {
     pageCount = 2;
@@ -464,19 +493,7 @@ describe('useBogoUpload: saving', () => {
   it('does not save while a page is out, and Save without it drops the failed page', async () => {
     pageCount = 2;
     const view = setup();
-    await choose(view);
-    await waitFor(() => expect(unanswered()).toHaveLength(2));
-    await act(async () =>
-      unanswered()
-        .find((call) => call.page === 1)
-        ?.ok(),
-    );
-    await act(async () =>
-      unanswered()
-        .find((call) => call.page === 2)
-        ?.fail('page_tries_used'),
-    );
-    await waitFor(() => expect(view.result.current.state.step).toBe('summary'));
+    await pageTwoFailsTwice(view);
 
     await act(async () => {
       view.result.current.retryPage(2);
@@ -488,7 +505,7 @@ describe('useBogoUpload: saving', () => {
     });
     expect(finishBogoReading).not.toHaveBeenCalled();
 
-    await act(async () => unanswered()[0]?.fail('page_tries_used'));
+    await act(async () => unanswered()[0]?.fail('page_failed'));
     await waitFor(() => expect(view.result.current.state).toMatchObject({ failed: [2] }));
     await act(async () => {
       view.result.current.saveWithout(2);

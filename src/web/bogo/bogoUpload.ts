@@ -18,12 +18,21 @@ export type UploadState =
   | { step: 'idle' }
   | { step: 'confirm_replace'; notBought: number }
   | { step: 'preparing' }
-  | { step: 'reading'; total: number; done: number; itemCount: number; failed: number[] }
+  | {
+      step: 'reading';
+      total: number;
+      done: number;
+      itemCount: number;
+      failed: number[];
+      /** Failed pages with no try left at the server: no Try again for them. */
+      noRetry?: number[];
+    }
   | { step: 'stopped'; reason: StopReason }
   | {
       step: 'summary';
       total: number;
       failed: number[];
+      noRetry?: number[];
       summary: ReadingSummary;
       draft: Draft;
       /** The code of the last Save that did not go through, shown with the summary. */
@@ -40,6 +49,7 @@ export interface ReadingProgress {
   done: number;
   itemCount: number;
   failed: number[];
+  noRetry?: number[];
 }
 
 export type UploadEvent =
@@ -53,7 +63,8 @@ export type UploadEvent =
   | { type: 'prepared'; total: number }
   /** A page was read; the summary is the server's latest, with every page read so far. */
   | { type: 'page_read'; summary: ReadingSummary }
-  | { type: 'page_failed'; page: number }
+  /** `final`: the server will take no more tries for this page, so Try again is not offered. */
+  | { type: 'page_failed'; page: number; final?: boolean }
   | { type: 'reading_finished'; summary: ReadingSummary }
   | { type: 'stopped'; reason: StopReason }
   | { type: 'resumed'; progress: ReadingProgress }
@@ -69,6 +80,9 @@ export type UploadEvent =
 const IDLE: UploadState = { step: 'idle' };
 
 const byNumber = (a: number, b: number) => a - b;
+
+/** The `noRetry` field, left out while the list is empty. */
+const noRetryField = (pages: number[] | undefined) => (pages?.length ? { noRetry: pages } : {});
 
 /** The store and the sale days the pages showed, or empty for the person to fill in. */
 function draftFrom(summary: ReadingSummary): Draft {
@@ -109,16 +123,25 @@ export function uploadReducer(state: UploadState, event: UploadEvent): UploadSta
             done: event.summary.pagesRead.length,
             itemCount: event.summary.itemCount,
             failed: state.failed.filter((page) => !event.summary.pagesRead.includes(page)),
+            ...noRetryField(
+              state.noRetry?.filter((page) => !event.summary.pagesRead.includes(page)),
+            ),
           };
-        case 'page_failed':
-          return state.failed.includes(event.page)
-            ? state
-            : { ...state, failed: [...state.failed, event.page].sort(byNumber) };
+        case 'page_failed': {
+          const failed = state.failed.includes(event.page)
+            ? state.failed
+            : [...state.failed, event.page].sort(byNumber);
+          const noRetry = event.final
+            ? [...new Set([...(state.noRetry ?? []), event.page])].sort(byNumber)
+            : state.noRetry;
+          return { ...state, failed, ...noRetryField(noRetry) };
+        }
         case 'reading_finished':
           return {
             step: 'summary',
             total: state.total,
             failed: state.failed,
+            ...noRetryField(state.noRetry),
             summary: event.summary,
             draft: draftFrom(event.summary),
           };
@@ -141,15 +164,23 @@ export function uploadReducer(state: UploadState, event: UploadEvent): UploadSta
             done: state.summary.pagesRead.length,
             itemCount: state.summary.itemCount,
             failed: state.failed.filter((page) => page !== event.page),
+            ...noRetryField(state.noRetry),
           };
-        case 'page_dropped':
-          return { ...state, failed: state.failed.filter((page) => page !== event.page) };
+        case 'page_dropped': {
+          const { noRetry, ...rest } = state;
+          return {
+            ...rest,
+            failed: state.failed.filter((page) => page !== event.page),
+            ...noRetryField(noRetry?.filter((page) => page !== event.page)),
+          };
+        }
         case 'draft_changed':
           // Built again without `problem`: a new edit is a new try, so the old complaint is gone.
           return {
             step: 'summary',
             total: state.total,
             failed: state.failed,
+            ...noRetryField(state.noRetry),
             summary: state.summary,
             draft: event.draft,
           };

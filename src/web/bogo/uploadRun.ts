@@ -16,8 +16,13 @@ const PAGES_AT_ONCE = 3;
 /** A send that did not get an answer is tried again after this long, up to 3 sends in all. */
 const NETWORK_RETRY_MS = 2_000;
 const NETWORK_ATTEMPTS = 3;
-/** The server allows 3 tries and answers the next with page_tries_used. This stops a server that never does. */
-const MAX_SENDS_PER_PAGE = 4;
+/**
+ * The server allows 3 tries a page. A page is sent at most twice on its own (the first send and one
+ * retry), which leaves the third try for the person's Try again.
+ */
+const AUTOMATIC_SENDS = 2;
+/** Try again is the page's last try, and it is sent once. */
+const MANUAL_SENDS = 1;
 
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -26,6 +31,10 @@ export class UploadRun {
   private readonly queue: number[];
   private readonly inFlight = new Set<number>();
   private readonly failed = new Set<number>();
+  /** Pages the person asked to try again: their send is the last one the server allows. */
+  private readonly retried = new Set<number>();
+  /** Failed pages with no try left. */
+  private readonly spent = new Set<number>();
   private halted = false;
   private live = true;
   /** The answer that knows the most pages read; answers can arrive out of order. */
@@ -75,14 +84,18 @@ export class UploadRun {
         done: read.size,
         itemCount: this.latest.itemCount,
         failed: [...this.failed].sort((a, b) => a - b),
+        ...(this.spent.size > 0 && { noRetry: [...this.spent].sort((a, b) => a - b) }),
       } satisfies ReadingProgress,
     });
     this.pump();
   }
 
   retry(page: number) {
-    if (!this.failed.has(page) || this.inFlight.has(page) || this.halted) return;
+    if (!this.failed.has(page) || this.spent.has(page) || this.inFlight.has(page) || this.halted) {
+      return;
+    }
     this.failed.delete(page);
+    this.retried.add(page);
     this.queue.push(page);
     this.report({ type: 'retry_started', page });
     this.pump();
@@ -90,6 +103,7 @@ export class UploadRun {
 
   drop(page: number) {
     this.failed.delete(page);
+    this.spent.delete(page);
     this.report({ type: 'page_dropped', page });
   }
 
@@ -117,9 +131,11 @@ export class UploadRun {
     }
   }
 
-  private fail(page: number) {
+  /** `final`: the server will take no more tries, so Try again is not offered for the page. */
+  private fail(page: number, final: boolean) {
     this.failed.add(page);
-    this.report({ type: 'page_failed', page });
+    if (final) this.spent.add(page);
+    this.report({ type: 'page_failed', page, final });
   }
 
   private async send(page: number) {
@@ -129,14 +145,15 @@ export class UploadRun {
         jpeg = await this.sources[page - 1]!.toJpeg();
       } catch {
         // A picture the browser cannot draw: nothing to send for it.
-        this.fail(page);
+        this.fail(page, this.retried.has(page));
         return;
       }
 
-      let sends = 0;
+      // Failures the server counted for this send of the page (a lost connection is not one).
+      const allowed = this.retried.has(page) ? MANUAL_SENDS : AUTOMATIC_SENDS;
+      let failures = 0;
       let networkFailures = 0;
       while (this.live && !this.halted) {
-        sends += 1;
         try {
           const summary = await sendBogoPage(this.readingId, page, jpeg);
           this.failed.delete(page);
@@ -145,7 +162,7 @@ export class UploadRun {
           return;
         } catch (error) {
           const code = error instanceof ApiError ? error.code : 'unexpected_response';
-          if (code === 'page_failed' && sends < MAX_SENDS_PER_PAGE) continue;
+          if (code === 'page_failed' && (failures += 1) < allowed) continue;
           if (code === 'network_error') {
             networkFailures += 1;
             if (networkFailures >= NETWORK_ATTEMPTS) return this.halt('network_error');
@@ -153,8 +170,8 @@ export class UploadRun {
             continue;
           }
           if (code === 'claude_unavailable' || code === 'reading_gone') return this.halt(code);
-          // page_tries_used, or something this page cannot recover from.
-          return this.fail(page);
+          // page_tries_used means none are left; any other answer is not worth another try.
+          return this.fail(page, code === 'page_tries_used' || this.retried.has(page));
         }
       }
     } finally {

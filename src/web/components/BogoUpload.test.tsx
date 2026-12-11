@@ -212,6 +212,18 @@ describe('BogoUploadView: the summary', () => {
     expect(upload.saveWithout).toHaveBeenCalledWith(7);
   });
 
+  it('offers no Try again for a page that has no try left, but still Save without it', async () => {
+    const upload = view(summaryState({ failed: [7, 9], noRetry: [9] }));
+    const line = screen.getByText('Page 9 could not be read.').closest('li');
+    if (line === null) throw new Error('no line for page 9');
+
+    expect(within(line).queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+    await userEvent.click(within(line).getByRole('button', { name: 'Save without it' }));
+    expect(upload.saveWithout).toHaveBeenCalledWith(9);
+    const other = screen.getByText('Page 7 could not be read.').closest('li');
+    expect(within(other as HTMLElement).getByRole('button', { name: 'Try again' })).toBeEnabled();
+  });
+
   it('shows why the last Save did not go through', () => {
     view(summaryState({ problem: 'invalid_dates' }));
     expect(screen.getByRole('alert')).toHaveTextContent(messageFor('invalid_dates'));

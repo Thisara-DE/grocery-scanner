@@ -128,6 +128,28 @@ describe('uploadReducer: pages that fail', () => {
     expect(retrying).toEqual({ step: 'reading', total: 8, done: 7, itemCount: 40, failed: [] });
   });
 
+  it('remembers a page that has no try left, through the retry and the summary', () => {
+    let state = run(
+      reading,
+      { type: 'page_failed', page: 7 },
+      { type: 'page_failed', page: 3, final: true },
+      { type: 'reading_finished', summary: summaryOf({ pagesRead: [1, 2, 4, 5, 6, 8] }) },
+    );
+    expect(state).toMatchObject({ step: 'summary', failed: [3, 7], noRetry: [3] });
+
+    // Retrying page 7 keeps the note about page 3, and page 7 fails for good this time.
+    state = run(
+      state,
+      { type: 'retry_started', page: 7 },
+      { type: 'page_failed', page: 7, final: true },
+      { type: 'reading_finished', summary: summaryOf({ pagesRead: [1, 2, 4, 5, 6, 8] }) },
+    );
+    expect(state).toMatchObject({ failed: [3, 7], noRetry: [3, 7] });
+
+    state = run(state, { type: 'page_dropped', page: 3 });
+    expect(state).toMatchObject({ failed: [7], noRetry: [7] });
+  });
+
   it('takes a page off the failed list once it is read', () => {
     const state = run(
       { ...reading, failed: [7] },
