@@ -3,7 +3,7 @@
 // (components/BogoUpload.tsx); this page draws the saved ad and changes its marks.
 
 import { useMemo, useState } from 'react';
-import { buildBogoView, searchBogo, type BogoRow } from '../../domain/bogo';
+import { buildBogoView, isStockBeingChecked, searchBogo, type BogoRow } from '../../domain/bogo';
 import { ApiError } from '../api';
 import { useBogo } from '../bogo/useBogo';
 import { BogoGroups } from '../components/BogoGroups';
@@ -17,7 +17,7 @@ import { usePantryOutlet } from './PantryLayout';
 export function BogoTab() {
   const { snapshot } = usePantry();
   const { query } = usePantryOutlet();
-  const bogo = useBogo();
+  const bogo = useBogo(snapshot?.today ?? null);
   const { state } = bogo;
   // The sentence for the latest change that did not go through, or null.
   const [problem, setProblem] = useState<string | null>(null);
@@ -66,8 +66,13 @@ export function BogoTab() {
     view?.notBought ?? ad?.items.filter((item) => item.toBuyAt !== '' && !item.bought).length ?? 0;
 
   const trimmedQuery = query.trim();
+  // Never matched and not being checked: the matcher gave up, or the ad was over before it was saved.
   const stockGivenUp =
-    ad !== null && state?.uploads === 'on' && ad.matchedAt === '' && ad.matchGaveUp;
+    ad !== null &&
+    snapshot !== null &&
+    state?.uploads === 'on' &&
+    ad.matchedAt === '' &&
+    !isStockBeingChecked(ad, state.uploads, snapshot.today);
 
   return (
     <div className="bogo-tab">

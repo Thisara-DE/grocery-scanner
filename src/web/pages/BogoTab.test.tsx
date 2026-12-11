@@ -254,6 +254,21 @@ describe('BogoTab: groups and rows', () => {
     ).toBeInTheDocument();
   });
 
+  it('says Stock not checked, with the notice, for an ad that ended before it was ever matched (F28)', async () => {
+    serve({ state: bogoState(threeItems()), pantry: pantryOn('2026-12-16') });
+    renderTab();
+    await screen.findByText('Deli (2)');
+
+    expect(within(rowOf('Baguette')).getByText('Stock not checked')).toBeInTheDocument();
+    expect(screen.queryByText('Checking stock…')).not.toBeInTheDocument();
+    expect(screen.getByText('This ad ended on Dec 15.')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Stock could not be checked against this ad. Everything else works as usual.',
+      ),
+    ).toBeInTheDocument();
+  });
+
   it('shows a name that looks like markup as text', async () => {
     const ad = bogoAd([{ name: '<b>x</b>', details: '<script>alert(1)</script>' }]);
     const { container } = (serve({ state: bogoState(ad) }), renderTab());

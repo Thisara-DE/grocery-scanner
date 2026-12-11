@@ -15,6 +15,9 @@ const getBogo = vi.mocked(api.getBogo);
 const changeBogoItem = vi.mocked(api.changeBogoItem);
 const removeBogoItem = vi.mocked(api.removeBogoItem);
 
+/** A day inside the test ads' week (Dec 9 to 15), as the pantry's snapshot gives it. */
+const TODAY = '2026-12-10';
+
 const unmatched = bogoState(bogoAd(['Publix Hummus', 'Baguette']));
 const done = bogoState(matched(bogoAd(['Publix Hummus', 'Baguette']), []));
 
@@ -35,8 +38,8 @@ async function wait(ms: number) {
   if (ms === 0) await act(async () => vi.advanceTimersByTimeAsync(0));
 }
 
-async function renderLoaded() {
-  const view = renderHook(() => useBogo());
+async function renderLoaded(today: string | null = TODAY) {
+  const view = renderHook(() => useBogo(today));
   await wait(0);
   expect(view.result.current.status).toBe('ready');
   expect(getBogo).toHaveBeenCalledTimes(1);
@@ -58,7 +61,7 @@ afterEach(() => {
 
 describe('useBogo: loading', () => {
   it('starts loading, then holds the state the server sent', async () => {
-    const view = renderHook(() => useBogo());
+    const view = renderHook(() => useBogo(TODAY));
     expect(view.result.current.status).toBe('loading');
     expect(view.result.current.state).toBeNull();
 
@@ -124,6 +127,28 @@ describe('useBogo: reloading while the stock is being checked', () => {
     await wait(5 * 60_000);
 
     expect(getBogo).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not reload for an ad that is already over and never matched (F28)', async () => {
+    // The matcher never answers for an ended ad, so its state would never change.
+    await renderLoaded('2026-12-16');
+
+    await wait(5 * 60_000);
+
+    expect(getBogo).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not reload while the day is not known yet, and starts once it is', async () => {
+    let today: string | null = null;
+    const view = renderHook(() => useBogo(today));
+    await wait(0);
+    await wait(60_000);
+    expect(getBogo).toHaveBeenCalledTimes(1);
+
+    today = TODAY;
+    view.rerender();
+    await wait(4_000);
+    expect(getBogo).toHaveBeenCalledTimes(2);
   });
 
   it('stops while the page is hidden and starts again when it is shown', async () => {

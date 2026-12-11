@@ -276,6 +276,16 @@ export function needsMatch(
   return inStockProductIds.some((productId) => !seen.has(productId));
 }
 
+/**
+ * True while "Checking stock…" is honest: the stock was never matched, the matcher has not given
+ * up, matching is on, and `needsMatch` says it will still run (an ad that is over is never matched).
+ * The tab's row line and its reload loop both ask this, so neither can wait for an answer that
+ * will not come.
+ */
+export function isStockBeingChecked(ad: BogoAd, matching: 'on' | 'off', today: string): boolean {
+  return matching === 'on' && ad.matchedAt === '' && !ad.matchGaveUp && needsMatch(ad, [], today);
+}
+
 // --- What the tab shows -------------------------------------------------------------------------
 
 export type CycleState = 'upcoming' | 'current' | 'ended';
@@ -335,9 +345,9 @@ export function buildBogoView(
   const stock: BogoRow['stock'] =
     ad.matchedAt !== ''
       ? 'checked'
-      : ad.matchGaveUp || matching === 'off'
-        ? 'not_checked'
-        : 'checking';
+      : isStockBeingChecked(ad, matching, today)
+        ? 'checking'
+        : 'not_checked';
 
   // A product that is gone, or used up since the match, has no line instead of a line saying 0.
   const linesOf = (productIds: readonly string[]): StockLine[] =>

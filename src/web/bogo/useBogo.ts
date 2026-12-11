@@ -1,11 +1,12 @@
 // Holds the saved weekly ad for the Publix BOGO tab, and keeps it fresh while it matters.
 //
-// While the ad's stock is being checked (`checking`: uploads on, never matched, not given up) it
-// reloads quietly every 4 seconds for the first 2 minutes, then every 30 seconds, so a row's
+// While the ad's stock is being checked (`checking`: uploads on, never matched, not given up, not
+// already over) it reloads quietly every 4 seconds for the first 2 minutes, then every 30 seconds, so a row's
 // `Checking stock…` turns into its answer without anyone pressing Refresh. It follows
 // useSortingPoll.ts: the same timing, the same reasons, the same ways to stop.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { isStockBeingChecked } from '../../domain/bogo';
 import type { BogoState } from '../../server/bogo-routes';
 import { ApiError, changeBogoItem, getBogo, removeBogoItem } from '../api';
 
@@ -30,18 +31,21 @@ export interface BogoContextValue {
   remove: (itemId: string) => Promise<void>;
 }
 
-/** The rule behind buildBogoView's `checking`: the matcher will still answer for this ad. */
-function isBeingChecked(state: BogoState | null): boolean {
+/** The same rule as buildBogoView's `checking`, asked of the domain so the two cannot differ. */
+function isBeingChecked(state: BogoState | null, today: string | null): boolean {
   return (
     state !== null &&
     state.ad !== null &&
-    state.uploads === 'on' &&
-    state.ad.matchedAt === '' &&
-    !state.ad.matchGaveUp
+    today !== null &&
+    isStockBeingChecked(state.ad, state.uploads, today)
   );
 }
 
-export function useBogo(): BogoContextValue {
+/**
+ * `today` is the pantry's day (snapshot.today), the one buildBogoView uses; null until the pantry
+ * has loaded, and nothing is reloaded until it is known.
+ */
+export function useBogo(today: string | null): BogoContextValue {
   const [state, setState] = useState<BogoState | null>(null);
   const [status, setStatus] = useState<BogoContextValue['status']>('loading');
   const [errorCode, setErrorCode] = useState<string | null>(null);
@@ -114,7 +118,7 @@ export function useBogo(): BogoContextValue {
 
   // A failed reload sets `status` to 'error', which makes this false and ends the reloads: no
   // loop against a signed-out session or a dead network. Any later good load makes it true again.
-  const active = status === 'ready' && visible && isBeingChecked(state);
+  const active = status === 'ready' && visible && isBeingChecked(state, today);
 
   // Depends on `active`, a boolean, and not on the state: every reload brings a new state, and
   // depending on it would start the chain (and its 2 minutes) over each time.

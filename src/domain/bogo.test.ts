@@ -8,6 +8,7 @@ import {
   buildBogoView,
   cleanFoundItem,
   isIsoDate,
+  isStockBeingChecked,
   markItem,
   mergeFound,
   needsMatch,
@@ -392,6 +393,30 @@ describe('needsMatch', () => {
   });
 });
 
+describe('isStockBeingChecked', () => {
+  const ad = threeItemAd();
+
+  it('is true while the matcher will still answer: never matched, not given up, not over', () => {
+    expect(isStockBeingChecked(ad, 'on', '2026-12-10')).toBe(true);
+    expect(isStockBeingChecked(ad, 'on', '2026-12-15')).toBe(true);
+  });
+
+  it.each([
+    ['the ad is already over', ad, 'on', '2026-12-16'],
+    ['uploads are off', ad, 'off', '2026-12-10'],
+    ['the matcher gave up', { ...ad, matchGaveUp: true }, 'on', '2026-12-10'],
+    ['the stock was matched', applyMatches(ad, [], [], LATER), 'on', '2026-12-10'],
+  ] as const)('is false when %s', (_name, subject, matching, today) => {
+    expect(isStockBeingChecked(subject, matching, today)).toBe(false);
+  });
+
+  it('agrees with needsMatch for an ad that was never matched, whatever the day', () => {
+    for (const today of ['2026-12-08', '2026-12-09', '2026-12-15', '2026-12-16', '2027-01-01']) {
+      expect(isStockBeingChecked(ad, 'on', today)).toBe(needsMatch(ad, [], today));
+    }
+  });
+});
+
 describe('buildBogoView', () => {
   it('groups A to Z with Other last and lists To buy in the order marked', () => {
     let ad = newAd(
@@ -508,6 +533,25 @@ describe('buildBogoView', () => {
     // Once matched, the result stands whatever the setting is now.
     expect(stockOf(matched, 'on')).toBe('checked');
     expect(stockOf(matched, 'off')).toBe('checked');
+  });
+
+  it('an ad that is already over and never matched is not_checked, not checking (F28)', () => {
+    const fresh = threeItemAd();
+    const stockOn = (ad: BogoAd, today: string) =>
+      buildBogoView(ad, run(), today, 'on').groups.flatMap((group) =>
+        group.rows.map((row) => row.stock),
+      );
+
+    // Dec 16 is the day after the ad's last day: the matcher will never answer for it.
+    expect(stockOn(fresh, '2026-12-16')).toEqual(['not_checked', 'not_checked', 'not_checked']);
+    // On its last day the matcher still will.
+    expect(stockOn(fresh, '2026-12-15')).toEqual(['checking', 'checking', 'checking']);
+    // An ad matched before it ended keeps its answer.
+    expect(stockOn(applyMatches(fresh, [], [], LATER), '2026-12-16')).toEqual([
+      'checked',
+      'checked',
+      'checked',
+    ]);
   });
 
   it('cycle is upcoming before validFrom, current on both end days, ended after validTo', () => {
