@@ -13,6 +13,12 @@ import { PantryProvider } from '../usePantry';
 import { BogoTab } from './BogoTab';
 import { PantryLayout } from './PantryLayout';
 
+// The page encoder needs a canvas, which jsdom does not have; the upload tests give it a stand-in.
+vi.mock('../bogo/pageImage', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../bogo/pageImage')>()),
+  toJpeg: vi.fn(() => Promise.resolve(new Blob(['jpeg'], { type: 'image/jpeg' }))),
+}));
+
 const fetchMock = vi.fn<typeof fetch>();
 
 beforeEach(() => {
@@ -462,5 +468,67 @@ describe('BogoTab: a change that does not go through', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(messageFor('store_unavailable'));
     expect(toggle).toHaveAttribute('aria-pressed', 'false');
     expect(screen.queryByRole('heading', { name: /^To buy/ })).not.toBeInTheDocument();
+  });
+});
+
+describe('BogoTab: uploading', () => {
+  const photo = () => new File(['x'], 'page.jpg', { type: 'image/jpeg' });
+
+  beforeEach(() => {
+    vi.stubGlobal(
+      'createImageBitmap',
+      vi.fn(() => Promise.resolve({ width: 800, height: 600, close: vi.fn() })),
+    );
+  });
+
+  it('asks before replacing an ad that still has items to buy, and Keep the current ad changes nothing', async () => {
+    const user = userEvent.setup();
+    serve({ state: bogoState(marked(threeItems(), ['itm_1'])) });
+    renderTab();
+    await screen.findByText('Deli (2)');
+
+    await user.upload(screen.getByLabelText('Weekly ad files'), photo());
+
+    expect(
+      await screen.findByText(
+        'This replaces the current ad and its To buy list. 1 item is not bought yet.',
+      ),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Keep the current ad' }));
+
+    expect(screen.getByRole('button', { name: 'Upload weekly ad' })).toBeInTheDocument();
+    expect(screen.getByText('Publix Hummus', { selector: '.bogo-name' })).toBeInTheDocument();
+    expect(fetchMock.mock.calls.map(([url]) => String(url))).not.toContain('/api/bogo/readings');
+  });
+
+  it('shows the new ad once Save is pressed', async () => {
+    const user = userEvent.setup();
+    const reading = {
+      readingId: 'rd_1',
+      pagesRead: [1],
+      itemCount: 1,
+      validFrom: '2026-12-09',
+      validTo: '2026-12-15',
+      storeName: 'Coweta Crossroads',
+    };
+    const replacement = bogoState(bogoAd(['Rotisserie Chicken']));
+    fetchMock.mockImplementation((input) => {
+      const url = String(input);
+      if (url === '/api/pantry') return Promise.resolve(jsonResponse(pantryOn()));
+      if (url === '/api/bogo') return Promise.resolve(jsonResponse(bogoState(null)));
+      if (url.endsWith('/finish')) return Promise.resolve(jsonResponse(replacement));
+      return Promise.resolve(
+        jsonResponse(url.includes('/pages/') ? reading : { ...reading, pagesRead: [] }),
+      );
+    });
+    renderTab();
+    await screen.findByText(EMPTY_LINE);
+
+    await user.upload(screen.getByLabelText('Weekly ad files'), photo());
+    await user.click(await screen.findByRole('button', { name: 'Save' }));
+
+    expect(await screen.findByText('Rotisserie Chicken')).toBeInTheDocument();
+    expect(screen.queryByText(EMPTY_LINE)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Upload weekly ad' })).toBeInTheDocument();
   });
 });

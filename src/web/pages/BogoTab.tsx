@@ -1,12 +1,13 @@
 // The Publix BOGO tab: this week's buy-one-get-one-free deals, what the pantry already holds of
-// each, and a To buy list. Reading an ad from a file is the upload flow's job (the button is
-// there, the flow comes later); this page draws the saved ad and changes its marks.
+// each, and a To buy list. Reading an ad from a file is the upload flow's job
+// (components/BogoUpload.tsx); this page draws the saved ad and changes its marks.
 
 import { useMemo, useState } from 'react';
 import { buildBogoView, searchBogo, type BogoRow } from '../../domain/bogo';
 import { ApiError } from '../api';
 import { useBogo } from '../bogo/useBogo';
 import { BogoGroups } from '../components/BogoGroups';
+import { BogoUpload } from '../components/BogoUpload';
 import { BogoToBuyList } from '../components/BogoToBuyList';
 import { formatAdDay } from '../dates';
 import { messageFor } from '../messages';
@@ -59,6 +60,11 @@ export function BogoTab() {
     void run(row.item.id, () => bogo.remove(row.item.id));
   };
 
+  // Replacing the ad throws away its To buy list, so the person is asked when items are still on it.
+  // Counted from the ad itself: the question must not wait for the pantry to load.
+  const notBought =
+    view?.notBought ?? ad?.items.filter((item) => item.toBuyAt !== '' && !item.bought).length ?? 0;
+
   const trimmedQuery = query.trim();
   const stockGivenUp =
     ad !== null && state?.uploads === 'on' && ad.matchedAt === '' && ad.matchGaveUp;
@@ -90,8 +96,7 @@ export function BogoTab() {
                 {ad.storeName !== '' && ` · ${ad.storeName}`}
               </p>
             )}
-            {/* Choosing a file comes with the upload flow; until then the button only shows. */}
-            {state.uploads === 'on' && <button type="button">Upload weekly ad</button>}
+            {state.uploads === 'on' && <BogoUpload notBought={notBought} onSaved={bogo.apply} />}
           </div>
           {state.uploads === 'off' && <p>Uploading an ad is not available here.</p>}
 

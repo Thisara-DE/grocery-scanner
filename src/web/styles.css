@@ -1164,3 +1164,58 @@ fieldset > .choice:has(input:checked) {
     flex: none;
   }
 }
+
+/* The upload: just the button, or, while an upload is under way, a panel that takes the whole row
+   under the cycle line. */
+.bogo-upload-open {
+  flex: 1 1 100%;
+}
+
+.bogo-panel {
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--field-border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.bogo-panel > p,
+.bogo-panel h2 {
+  margin: 0 0 0.75rem;
+}
+
+.bogo-panel h2 {
+  font-size: 1.1rem;
+}
+
+.bogo-panel progress {
+  display: block;
+  width: 100%;
+  height: 0.5rem;
+  margin-bottom: 0.75rem;
+  accent-color: var(--accent);
+}
+
+.bogo-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+/* A page that could not be read: its sentence, then its two buttons, one block per page. */
+.bogo-failed {
+  margin-bottom: 0.75rem;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.bogo-failed p {
+  margin: 0 0 0.5rem;
+  font-weight: 600;
+}
+
+.bogo-dates {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+}
