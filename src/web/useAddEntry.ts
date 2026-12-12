@@ -7,6 +7,7 @@
 //  - a button that sends something ignores a second click until the first send has finished.
 
 import { useMemo, useRef, useState } from 'react';
+import type { ScanProfile } from '../domain/commands';
 import type { LookupResult } from '../server/lookup';
 import { ApiError, lookupBarcode, postOperation } from './api';
 import {
@@ -67,7 +68,8 @@ export function useAddEntry() {
   const edit = (changes: Partial<EntryDraft>) =>
     setEntry((current) => (current === null ? current : { ...current, ...changes }));
 
-  async function scan(raw: string) {
+  /** `profile` says which reader made the scan; the typed field and a scanner are 'keyboard'. */
+  async function scan(raw: string, profile: ScanProfile = 'keyboard') {
     if (lookingRef.current) {
       setNotice(NOTICE_BUSY);
       return;
@@ -81,7 +83,7 @@ export function useAddEntry() {
 
     if (entry !== null) {
       // The item is already open: more codes are only filed under it, nothing is looked up.
-      const next = addScan(entry, raw);
+      const next = addScan(entry, raw, profile);
       setEntry(next.entry);
       setNotice(next.notice);
       return;
@@ -101,7 +103,7 @@ export function useAddEntry() {
 
     setAttempted(false);
     setSaveError(null);
-    setEntry(startEntry({ operationId: crypto.randomUUID(), raw, result, errorCode }));
+    setEntry(startEntry({ operationId: crypto.randomUUID(), raw, result, errorCode, profile }));
   }
 
   async function confirm() {

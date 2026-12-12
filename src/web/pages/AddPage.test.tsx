@@ -12,6 +12,24 @@ import { snapshotFrom } from '../test-snapshot';
 import { PantryProvider, usePantry } from '../usePantry';
 import { AddPage } from './AddPage';
 
+// The real reader needs a camera; this stand-in reads a code when a button is pressed and shows
+// the two props the page controls.
+vi.mock('../components/CameraReader', () => ({
+  CameraReader: (props: {
+    onCode: (raw: string, profile: 'camera_builtin') => void;
+    paused?: boolean;
+    forceLibrary?: boolean;
+  }) => (
+    <section aria-label="Camera">
+      <button type="button" onClick={() => props.onCode('036000291452', 'camera_builtin')}>
+        Read chickpeas
+      </button>
+      <p>{props.forceLibrary === true ? 'Library forced' : 'Own reader'}</p>
+      <p>{props.paused === true ? 'Reader paused' : 'Reader listening'}</p>
+    </section>
+  ),
+}));
+
 // Keep the real ApiError, replace only the three calls that would use the network.
 vi.mock('../api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api')>()),
@@ -75,11 +93,11 @@ function RevisionProbe() {
   return <p>Revision {snapshot?.revision ?? 'none'}</p>;
 }
 
-function renderPage() {
+function renderPage(path = '/add') {
   const user = userEvent.setup();
   render(
     <PantryProvider>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[path]}>
         <AddPage />
         <RevisionProbe />
       </MemoryRouter>
@@ -1059,5 +1077,124 @@ describe('AddPage: a scanner while a button has focus', () => {
     expect(await screen.findByText(/^Saved:/)).toBeInTheDocument();
     expect(screen.queryByText('Saving, scan again in a moment')).not.toBeInTheDocument();
     expect(postedAdd(0).scans).toEqual([CHICKPEAS_BARCODE]);
+  });
+});
+
+describe('AddPage: the camera', () => {
+  const startCamera = (user: ReturnType<typeof userEvent.setup>) =>
+    user.click(screen.getByRole('button', { name: 'Scan with camera' }));
+
+  it('opens the reader above the barcode field, and Stop camera closes it', async () => {
+    const user = renderPage();
+    expect(screen.queryByRole('region', { name: 'Camera' })).not.toBeInTheDocument();
+
+    await startCamera(user);
+
+    const camera = screen.getByRole('region', { name: 'Camera' });
+    expect(camera.compareDocumentPosition(barcodeInput())).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(screen.queryByRole('button', { name: 'Scan with camera' })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Stop camera' }));
+
+    expect(screen.queryByRole('region', { name: 'Camera' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Scan with camera' })).toBeInTheDocument();
+  });
+
+  it('looks up a camera code like a typed one and saves it as a camera_builtin scan', async () => {
+    lookupBarcode.mockResolvedValue(lookupOf(CHICKPEAS_BARCODE));
+    const user = renderPage();
+    await startCamera(user);
+
+    await user.click(screen.getByRole('button', { name: 'Read chickpeas' }));
+
+    await user.type(await screen.findByLabelText('Name'), 'Chickpeas');
+    expect(lookupBarcode).toHaveBeenCalledWith(CHICKPEAS_BARCODE);
+    await user.selectOptions(screen.getByLabelText('Location'), 'Kitchen Pantry');
+    await user.click(screen.getByLabelText('No readable date'));
+    await user.click(confirmButton());
+
+    expect(postedAdd(0)).toMatchObject({
+      scans: [CHICKPEAS_BARCODE],
+      scanProfile: 'camera_builtin',
+    });
+  });
+
+  it('saves a typed code as a keyboard scan', async () => {
+    const user = renderPage();
+    await fillMinimum(user);
+    await user.click(confirmButton());
+
+    expect(postedAdd(0)).toMatchObject({ scanProfile: 'keyboard' });
+  });
+
+  it('saves no scan profile for an item with no barcode', async () => {
+    const user = renderPage();
+    await user.click(screen.getByRole('button', { name: 'Add an item without a barcode' }));
+    await user.type(await screen.findByLabelText('Name'), 'Loose carrots');
+    await user.selectOptions(screen.getByLabelText('Location'), 'Kitchen Cupboard');
+    await user.click(screen.getByLabelText('No readable date'));
+    await user.click(confirmButton());
+
+    expect(postedAdd(0)).not.toHaveProperty('scanProfile');
+  });
+
+  it('pauses the reader while an item is open and resumes after Confirm', async () => {
+    const user = renderPage();
+    await startCamera(user);
+    expect(screen.getByText('Reader listening')).toBeInTheDocument();
+    lookupBarcode.mockResolvedValue(lookupOf(CHICKPEAS_BARCODE));
+
+    await user.click(screen.getByRole('button', { name: 'Read chickpeas' }));
+    await user.type(await screen.findByLabelText('Name'), 'Chickpeas');
+    expect(screen.getByText('Reader paused')).toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText('Location'), 'Kitchen Pantry');
+    await user.click(screen.getByLabelText('No readable date'));
+    await user.click(confirmButton());
+
+    expect(await screen.findByText(/^Saved:/)).toBeInTheDocument();
+    expect(screen.getByText('Reader listening')).toBeInTheDocument();
+  });
+
+  it('resumes the reader after Clear item', async () => {
+    const user = renderPage();
+    await startCamera(user);
+    lookupBarcode.mockResolvedValue(lookupOf(CHICKPEAS_BARCODE));
+    await user.click(screen.getByRole('button', { name: 'Read chickpeas' }));
+    await screen.findByLabelText('Name');
+    expect(screen.getByText('Reader paused')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Clear item' }));
+
+    expect(screen.getByText('Reader listening')).toBeInTheDocument();
+  });
+
+  it('keeps the first scan profile when more codes are filed under the item', async () => {
+    lookupBarcode.mockResolvedValue(lookupOf(CHICKPEAS_BARCODE));
+    const user = renderPage();
+    await startCamera(user);
+    await user.click(screen.getByRole('button', { name: 'Read chickpeas' }));
+    await user.type(await screen.findByLabelText('Name'), 'Chickpeas');
+    await scan(user, URL_SCAN);
+    await user.selectOptions(screen.getByLabelText('Location'), 'Kitchen Pantry');
+    await user.click(screen.getByLabelText('No readable date'));
+    await user.click(confirmButton());
+
+    expect(postedAdd(0)).toMatchObject({
+      scans: [CHICKPEAS_BARCODE, URL_SCAN],
+      scanProfile: 'camera_builtin',
+    });
+  });
+
+  it('leaves the choice of reader to the camera component by default', async () => {
+    const user = renderPage('/add');
+    await startCamera(user);
+    expect(screen.getByText('Own reader')).toBeInTheDocument();
+  });
+
+  it('passes forceLibrary to the reader for ?reader=library', async () => {
+    const user = renderPage('/add?reader=library');
+    await startCamera(user);
+    expect(screen.getByText('Library forced')).toBeInTheDocument();
   });
 });

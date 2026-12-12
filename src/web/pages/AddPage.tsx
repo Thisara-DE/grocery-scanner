@@ -2,9 +2,11 @@
 // the printed dates, then confirm. The entry is deliberately NOT a <form>: a scanner presses Enter
 // after every code, and Enter must never save. Only the Confirm button saves.
 
-import { Link } from 'react-router';
+import { useState } from 'react';
+import { Link, useSearchParams } from 'react-router';
 import type { AddMode } from '../addEntry';
 import { BarcodeField } from '../components/BarcodeField';
+import { CameraReader } from '../components/CameraReader';
 import { DateFields } from '../components/DateFields';
 import { PlaceField } from '../components/PlaceField';
 import { ProductFields } from '../components/ProductFields';
@@ -21,6 +23,11 @@ export function AddPage() {
   const add = useAddEntry();
   useScannerFocus(add.barcodeRef);
   const { entry, errors, outcome } = add;
+  // Off until asked for: the camera asks permission and drains the battery, and a keyboard
+  // scanner needs neither. Closing it unmounts the reader, which stops the camera.
+  const [cameraOn, setCameraOn] = useState(false);
+  // `/add?reader=library` skips the browser's own reader, to try the library on this phone.
+  const [params] = useSearchParams();
 
   return (
     <>
@@ -48,6 +55,18 @@ export function AddPage() {
       </fieldset>
 
       <PlaceField value={add.location} error={errors?.location} onChange={add.setLocation} />
+
+      <button type="button" className="secondary" onClick={() => setCameraOn(!cameraOn)}>
+        {cameraOn ? 'Stop camera' : 'Scan with camera'}
+      </button>
+      {cameraOn && (
+        <CameraReader
+          onCode={(raw, profile) => void add.scan(raw, profile)}
+          // While an item is open, a code the camera saw would only be filed under it by mistake.
+          paused={entry !== null || add.looking}
+          forceLibrary={params.get('reader') === 'library'}
+        />
+      )}
 
       <BarcodeField inputRef={add.barcodeRef} onScan={(raw) => void add.scan(raw)} />
       <button
