@@ -4,9 +4,11 @@
 // The same two rules as useAddEntry keep a shaky connection from doing damage:
 //  - one attempt has ONE operation id, used for every try, so a retry after a timeout can never
 //    take two packages (the server answers a repeat with the first result);
-//  - while one post is in flight, everything else that would send something is ignored.
+//  - while one post is in flight, everything else that would send something is ignored; the one
+//    exception is a typed or scanner code, which has no camera to pause, so one is held and run
+//    when the post is done.
 
-import { useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import type { Command, ScanProfile } from '../domain/commands';
 import type { PantryRow } from '../domain/view';
 import type { PantrySnapshot } from '../server/service';
@@ -111,6 +113,11 @@ export function useUseUp() {
   const undoIds = useRef(new Map<string, string>());
   // Failed attempts that Retry can send again, by the id of the card that shows the failure.
   const retries = useRef(new Map<string, Attempt>());
+  // A typed or scanner code that came while a post was out, or before the pantry had loaded. A
+  // scanner sends a whole code in a few milliseconds, so it is kept (one only) and run on its turn.
+  const heldCode = useRef<string | null>(null);
+  // True while a second typed code was turned away because one is already held.
+  const [turnedAway, setTurnedAway] = useState(false);
 
   /** Puts a card at the top, or in the place of the one it replaces. */
   function show(card: VisitEntry, replaces?: string) {
@@ -267,6 +274,18 @@ export function useUseUp() {
     await post(attempt);
   }
 
+  // Runs the held code once nothing is being sent and the pantry is here. It is an effect, not part
+  // of the post, so that it sees the pantry and the cards as that post left them: a held code that
+  // repeats a lost answer then still finds the first attempt, and a rescan cannot take two.
+  const runHeldCode = useEffectEvent(() => {
+    const raw = heldCode.current;
+    if (raw === null || busy || snapshot === null) return;
+    heldCode.current = null;
+    setTurnedAway(false);
+    void exclusive(() => takeFor(raw, 'keyboard'));
+  });
+  useEffect(() => runHeldCode(), [busy, snapshot]);
+
   const last = entries[0] ?? null;
 
   return {
@@ -277,8 +296,26 @@ export function useUseUp() {
     /** True while something is being sent. */
     busy,
 
-    /** One package of this code comes off the pantry (or the card says why not). */
-    scan: (raw: string, profile: ScanProfile) => exclusive(() => takeFor(raw, profile)),
+    /** True while a typed code was turned away because another is already waiting its turn. */
+    turnedAway,
+
+    /**
+     * One package of this code comes off the pantry (or the card says why not). A typed code that
+     * cannot run yet waits for its turn; a camera code is not held, the camera is paused instead.
+     */
+    scan: (raw: string, profile: ScanProfile): Promise<void> => {
+      // `heldCode` is checked too, so a code that arrives in the moment between the post ending
+      // and the held one starting cannot jump the queue.
+      if (
+        profile === 'keyboard' &&
+        (busyRef.current || snapshot === null || heldCode.current !== null)
+      ) {
+        if (heldCode.current === null) heldCode.current = raw;
+        else setTurnedAway(true);
+        return Promise.resolve();
+      }
+      return exclusive(() => takeFor(raw, profile));
+    },
 
     /** Undoes a card. A card already undone has nothing to undo. */
     undo: (operationId: string) =>

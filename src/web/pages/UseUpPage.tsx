@@ -83,7 +83,7 @@ export function UseUpPage() {
   useScannerFocus(barcodeRef);
   // `/use?reader=library` skips the browser's own reader, to try the library on this phone.
   const [params] = useSearchParams();
-  const { last, earlier, busy } = use;
+  const { last, earlier, busy, turnedAway } = use;
 
   return (
     <>
@@ -113,8 +113,10 @@ export function UseUpPage() {
         forceLibrary={params.get('reader') === 'library'}
       />
 
-      {/* While a post is out, a code shown to the camera or typed is not read; this says why. */}
+      {/* While a post is out, a code shown to the camera is not read; this says why. A typed code
+          waits its turn (one only), and a second one is turned away out loud, not dropped. */}
       {busy && <p role="status">Saving…</p>}
+      {turnedAway && <p role="status">Still saving. Scan that one again.</p>}
 
       {/* A live region, so a screen reader says what the latest scan did. */}
       <div className="use-latest" aria-live="polite">

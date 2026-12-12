@@ -256,3 +256,91 @@ describe('UseUpPage', () => {
     expect(screen.getByText('Library forced')).toBeInTheDocument();
   });
 });
+
+describe('UseUpPage: a typed code at a busy moment (F34)', () => {
+  const STILL_SAVING = 'Still saving. Scan that one again.';
+
+  /** The first post waits until the test answers it; the rest answer at once. */
+  function holdFirstPost() {
+    let answer: () => void = () => undefined;
+    postOperation.mockReset().mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          answer = () =>
+            resolve({ operationId: uuid(101), replayed: false, snapshot: afterOneUse });
+        }),
+    );
+    postOperation.mockImplementation((command) =>
+      Promise.resolve({ operationId: command.operationId, replayed: false, snapshot: afterOneUse }),
+    );
+    return () => act(async () => answer());
+  }
+
+  async function type(user: ReturnType<typeof userEvent.setup>, code: string) {
+    await user.click(screen.getByLabelText('Type a barcode instead'));
+    await user.paste(code);
+    await user.keyboard('{Enter}');
+  }
+
+  it('posts a typed code that came during a post once it is done, and gives it a card', async () => {
+    const finishFirst = holdFirstPost();
+    const user = await renderPage();
+    await user.click(screen.getByRole('button', { name: 'Read tomatoes' }));
+    expect(screen.getByText('Saving…')).toBeInTheDocument();
+
+    await type(user, CHICKPEAS_BARCODE);
+    expect(postOperation).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(STILL_SAVING)).not.toBeInTheDocument();
+    // The field is empty again, as after any scan.
+    expect(screen.getByLabelText('Type a barcode instead')).toHaveValue('');
+
+    await finishFirst();
+
+    expect(await screen.findByRole('heading', { name: 'Earlier this visit' })).toBeInTheDocument();
+    expect(postOperation).toHaveBeenCalledTimes(2);
+    expect(posted(1)).toMatchObject({
+      action: 'use',
+      scan: { raw: CHICKPEAS_BARCODE, profile: 'keyboard' },
+    });
+  });
+
+  it('takes a typed code that came before the pantry loaded, once it has', async () => {
+    let load: (value: typeof pantry) => void = () => undefined;
+    getPantry.mockReturnValue(new Promise((resolve) => (load = resolve)));
+    const user = userEvent.setup();
+    render(
+      <PantryProvider>
+        <MemoryRouter initialEntries={['/use']}>
+          <UseUpPage />
+        </MemoryRouter>
+      </PantryProvider>,
+    );
+    expect(screen.getByText('Loading the pantry…')).toBeInTheDocument();
+
+    await type(user, CHICKPEAS_BARCODE);
+    expect(postOperation).not.toHaveBeenCalled();
+
+    await act(async () => load(pantry));
+
+    expect(await screen.findByText('Took 1: Mutti crushed tomatoes, 28 oz')).toBeInTheDocument();
+    expect(posted(0)).toMatchObject({ scan: { raw: CHICKPEAS_BARCODE, profile: 'keyboard' } });
+  });
+
+  it('says so when a third code comes while one is held, and does not post it', async () => {
+    const finishFirst = holdFirstPost();
+    const user = await renderPage();
+    await user.click(screen.getByRole('button', { name: 'Read tomatoes' }));
+    await type(user, CHICKPEAS_BARCODE);
+
+    await type(user, '028000033170');
+
+    expect(screen.getByText(STILL_SAVING)).toHaveAttribute('role', 'status');
+
+    await finishFirst();
+
+    expect(await screen.findByRole('heading', { name: 'Earlier this visit' })).toBeInTheDocument();
+    expect(postOperation).toHaveBeenCalledTimes(2);
+    expect(posted(1)).toMatchObject({ scan: { raw: CHICKPEAS_BARCODE } });
+    expect(screen.queryByText(STILL_SAVING)).not.toBeInTheDocument();
+  });
+});

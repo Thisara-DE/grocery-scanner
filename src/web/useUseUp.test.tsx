@@ -50,6 +50,17 @@ const pantry = (extra: Command[] = []) =>
 
 const afterOneUse = () => pantry([consumeCommand(10, stk(1), 1)]);
 
+/** Tomatoes (row 1) and pasta (row 2), so a second code is a real take of its own. */
+const twoProducts = (extra: Command[] = []) =>
+  snapshotFrom([
+    addCommand(1, { product: tomatoes, quantity: 2, dates: [bestBefore('2027-06', 'month')] }),
+    addCommand(2, {
+      product: { newProduct: { name: 'Pasta', barcode: OTHER_PRODUCT } },
+      quantity: 2,
+    }),
+    ...extra,
+  ]);
+
 beforeEach(() => {
   getPantry.mockReset().mockResolvedValue(pantry());
   postOperation.mockReset();
@@ -399,17 +410,7 @@ describe('useUseUp: failures', () => {
   });
 
   describe('a lost answer for package A, then package B, then A again', () => {
-    // Two products, so B is a real take whose card goes on top of A's failed card.
-    const twoProducts = (extra: Command[] = []) =>
-      snapshotFrom([
-        addCommand(1, { product: tomatoes, quantity: 2, dates: [bestBefore('2027-06', 'month')] }),
-        addCommand(2, {
-          product: { newProduct: { name: 'Pasta', barcode: OTHER_PRODUCT } },
-          quantity: 2,
-        }),
-        ...extra,
-      ]);
-
+    // B is a real take whose card goes on top of A's failed card.
     async function lostThenOther() {
       getPantry.mockResolvedValue(twoProducts());
       postOperation.mockRejectedValueOnce(failWith('network_error'));
@@ -481,5 +482,152 @@ describe('useUseUp: failures', () => {
 
     expect(postOperation).not.toHaveBeenCalled();
     expect(result.current.last).toBeNull();
+  });
+});
+
+describe('useUseUp: a typed code that arrives at a busy moment (F34)', () => {
+  type Answer = Awaited<ReturnType<typeof api.postOperation>>;
+
+  /** The first post waits until the test answers or fails it; later ones answer at once. */
+  function holdFirstPost() {
+    let answer: (value: Answer) => void = () => undefined;
+    let fail: (error: unknown) => void = () => undefined;
+    postOperation.mockReset().mockImplementationOnce(
+      () =>
+        new Promise((resolve, reject) => {
+          answer = resolve;
+          fail = reject;
+        }),
+    );
+    return {
+      answer: (snapshot: PantrySnapshot) =>
+        act(async () => {
+          answer({ operationId: uuid(101), replayed: false, snapshot });
+        }),
+      fail: (code: string) =>
+        act(async () => {
+          fail(failWith(code));
+        }),
+    };
+  }
+
+  it('posts a keyboard code that came during a post once it is done, with a card of its own', async () => {
+    getPantry.mockResolvedValue(twoProducts());
+    const first = holdFirstPost();
+    const { result } = await renderUseUp();
+
+    act(() => {
+      void result.current.use.scan(CHICKPEAS_BARCODE, 'camera_builtin');
+    });
+    act(() => {
+      void result.current.use.scan(OTHER_PRODUCT, 'keyboard');
+    });
+    expect(postOperation).toHaveBeenCalledTimes(1);
+    expect(result.current.use.turnedAway).toBe(false);
+
+    answerWith(twoProducts([consumeCommand(10, stk(1), 1), consumeCommand(11, stk(2), 1)]));
+    await first.answer(twoProducts([consumeCommand(10, stk(1), 1)]));
+
+    await waitFor(() => expect(postOperation).toHaveBeenCalledTimes(2));
+    expect(posted(1)).toMatchObject({
+      action: 'use',
+      stockId: stk(2),
+      scan: { raw: OTHER_PRODUCT, profile: 'keyboard' },
+    });
+    await waitFor(() => expect(result.current.use.last?.operationId).toBe(uuid(102)));
+    expect(result.current.use.last).toMatchObject({ kind: 'took', title: 'Took 1: Pasta' });
+    expect(result.current.use.earlier).toHaveLength(1);
+    expect(result.current.use.earlier[0]).toMatchObject({ kind: 'took', operationId: uuid(101) });
+    expect(result.current.use.busy).toBe(false);
+  });
+
+  it('takes a keyboard code that came before the pantry loaded, once it has', async () => {
+    let load: (snapshot: PantrySnapshot) => void = () => undefined;
+    getPantry.mockReturnValue(new Promise((resolve) => (load = resolve)));
+    answerWith(afterOneUse());
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <PantryProvider>{children}</PantryProvider>
+    );
+    const { result } = renderHook(() => useUseUp(), { wrapper });
+
+    await act(() => result.current.scan(CHICKPEAS_BARCODE, 'keyboard'));
+    expect(postOperation).not.toHaveBeenCalled();
+    expect(result.current.turnedAway).toBe(false);
+
+    await act(async () => load(pantry()));
+
+    await waitFor(() => expect(postOperation).toHaveBeenCalledTimes(1));
+    expect(posted(0)).toMatchObject({
+      action: 'use',
+      stockId: stk(1),
+      scan: { raw: CHICKPEAS_BARCODE, profile: 'keyboard' },
+    });
+    await waitFor(() => expect(result.current.last).toMatchObject({ kind: 'took' }));
+  });
+
+  it('holds one code only: a second one says so and is not posted, and the first still is', async () => {
+    getPantry.mockResolvedValue(twoProducts());
+    const first = holdFirstPost();
+    const { result } = await renderUseUp();
+
+    act(() => {
+      void result.current.use.scan(CHICKPEAS_BARCODE, 'camera_builtin');
+    });
+    act(() => {
+      void result.current.use.scan(OTHER_PRODUCT, 'keyboard');
+    });
+    act(() => {
+      void result.current.use.scan(NOT_STOCKED, 'keyboard');
+    });
+    expect(result.current.use.turnedAway).toBe(true);
+    expect(postOperation).toHaveBeenCalledTimes(1);
+
+    answerWith(twoProducts([consumeCommand(10, stk(1), 1), consumeCommand(11, stk(2), 1)]));
+    await first.answer(twoProducts([consumeCommand(10, stk(1), 1)]));
+
+    await waitFor(() => expect(postOperation).toHaveBeenCalledTimes(2));
+    expect(posted(1)).toMatchObject({ scan: { raw: OTHER_PRODUCT, profile: 'keyboard' } });
+    await waitFor(() => expect(result.current.use.turnedAway).toBe(false));
+    expect(postOperation).toHaveBeenCalledTimes(2);
+  });
+
+  it('sends the first attempt again when the held code is the one whose answer was lost', async () => {
+    // The first post may have landed; a held copy of the same code must not take a second package.
+    const first = holdFirstPost();
+    const { result } = await renderUseUp();
+
+    act(() => {
+      void result.current.use.scan(CHICKPEAS_BARCODE, 'keyboard');
+    });
+    act(() => {
+      void result.current.use.scan(CHICKPEAS_BARCODE, 'keyboard');
+    });
+    answerWith(afterOneUse());
+    await first.fail('network_error');
+
+    await waitFor(() => expect(postOperation).toHaveBeenCalledTimes(2));
+    expect(posted(1)).toEqual(posted(0));
+    await waitFor(() =>
+      expect(result.current.use.last).toMatchObject({ kind: 'took', operationId: uuid(101) }),
+    );
+    expect(result.current.use.earlier).toEqual([]);
+  });
+
+  it('does not hold a camera code that comes during a post', async () => {
+    getPantry.mockResolvedValue(twoProducts());
+    const first = holdFirstPost();
+    const { result } = await renderUseUp();
+
+    act(() => {
+      void result.current.use.scan(CHICKPEAS_BARCODE, 'camera_builtin');
+    });
+    act(() => {
+      void result.current.use.scan(OTHER_PRODUCT, 'camera_library');
+    });
+    answerWith(twoProducts([consumeCommand(10, stk(1), 1)]));
+    await first.answer(twoProducts([consumeCommand(10, stk(1), 1)]));
+
+    expect(postOperation).toHaveBeenCalledTimes(1);
+    expect(result.current.use.turnedAway).toBe(false);
   });
 });
