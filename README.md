@@ -63,6 +63,9 @@ Three settings control it:
   never calls Claude. It is for the automated tests only, and the server refuses it unless the
   development login (`DEV_USER_EMAIL`) is set.
 
+A page costs about 5,100 input tokens and up to 2,000 output tokens, so a 21-page ad costs about
+$1 on `claude-opus-5-5`.
+
 The tab also holds a household wishlist: items you are waiting to see on BOGO. Add a few words
 ("coffee", "Garden hummus"); each weekly ad is checked against the list, and the tab shows which
 wishes are on BOGO this week and which are still waiting. The list lives in its own file,
@@ -70,9 +73,6 @@ wishes are on BOGO this week and which are still waiting. The list lives in its 
 stop the pantry or the ad. Checking follows `BOGO_READING`: with it off, or without a key, the wishlist
 still works but each wish says "Not checked". It calls Claude when a new ad is saved and after wishes
 are added, with the same `BOGO_MODEL`.
-
-A page costs about 5,100 input tokens and up to 2,000 output tokens, so a 21-page ad costs about
-$1 on `claude-opus-5-5`.
 
 `npm run bogo-check -- <folder> [model]` is a manual check that reads every `.jpg` in a folder as
 one ad page each and prints the items it found, with the seconds and tokens a page took, so you can
