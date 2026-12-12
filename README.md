@@ -25,6 +25,24 @@ TypeScript all the way down: a [Fastify](https://fastify.dev) server, a React ap
 out. It ships as one Docker image and lives on [Railway](https://railway.com), with the pantry on a
 persistent volume.
 
+## Use up
+
+When a package is finished, press **Use up** at the top of the pantry (or open `/use`), point the
+phone's camera at its barcode, and one package comes off the pantry. A card says what was taken and
+how many are left, with **Undo**, **Threw it away instead** (counts it as thrown away, not used) and
+**+1 more**. A barcode the pantry does not hold changes nothing, and the card offers to add it. The
+camera is also on **Add groceries**, next to the typed field, which still works with a USB scanner
+or when the camera is refused.
+
+Chrome on Android reads barcodes with its own built-in reader. Safari and Firefox have none, so the
+app falls back to the `barcode-detector` library (the same reader built on ZXing, served by the app
+itself, never from a CDN). To try the library on a phone that has both, add `?reader=library` to
+the address: `/use?reader=library` or `/add?reader=library`.
+
+No camera picture is stored or sent anywhere; only the text of the code is. The camera needs https
+(the live app, or `localhost`) and switches itself off after a minute with nothing to read. The
+end-to-end test uses a fake camera and a fake reader, never a real one.
+
 ## Product sorting
 
 The Current stock tab groups products by type ("Soups", "Frozen meals"). You can set a product's
@@ -92,5 +110,4 @@ Railway to deploy. No manual deploys, no Friday-evening surprises (well, fewer).
 
 ## Not yet
 
-Shopping lists from recipes, date reminders, phone-camera scanning and a spreadsheet view are on
-the list. The cumin situation is being monitored.
+Shopping lists from recipes, date reminders and a spreadsheet view are on the list. The cumin situation is being monitored.
