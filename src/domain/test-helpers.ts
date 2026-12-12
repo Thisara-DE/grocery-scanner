@@ -48,8 +48,9 @@ export function consumeCommand(
   stockId: string,
   quantity: number,
   reason = 'used',
+  overrides: Record<string, unknown> = {},
 ): Command {
-  return parse({ action: 'use', operationId: uuid(n), stockId, quantity, reason });
+  return parse({ action: 'use', operationId: uuid(n), stockId, quantity, reason, ...overrides });
 }
 
 export function recountCommand(n: number, stockId: string, countedQuantity: number): Command {
@@ -62,6 +63,10 @@ export function undoCommand(n: number, targetN: number): Command {
 
 export function attachScanCommand(n: number, stockId: string, raw: string): Command {
   return parse({ action: 'attach_scan', operationId: uuid(n), stockId, raw });
+}
+
+export function noteScanCommand(n: number, raw: string, profile = 'camera_builtin'): Command {
+  return parse({ action: 'note_scan', operationId: uuid(n), raw, profile });
 }
 
 export function updateProductCommand(

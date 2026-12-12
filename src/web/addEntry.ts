@@ -9,6 +9,7 @@ import {
   MAX_INGREDIENTS_LENGTH,
   NewProductSchema,
   type Command,
+  type ScanProfile,
 } from '../domain/commands';
 import { MESSAGE_CHOOSE_PLACE, placeFor } from '../domain/places';
 import type { LookupResult } from '../server/lookup';
@@ -66,6 +67,8 @@ export interface EntryDraft {
   scans: string[];
   /** The product number of the first scan, used to tell a different product from a second code. */
   gtin14: string | null;
+  /** Which reader made the first scan; every scan of the item is saved with it. Unset with no scans. */
+  scanProfile?: ScanProfile;
   product: ProductDraft;
   quantity: string;
   lot: string;
@@ -124,15 +127,17 @@ function productFrom(result: LookupResult | null, notes: string[]): ProductDraft
 
 /**
  * Opens an item from its first scan. `result` is null when the lookup itself failed (the
- * request never got an answer); the scan is then read here, and `errorCode` says why.
+ * request never got an answer); the scan is then read here, and `errorCode` says why. `profile`
+ * is the reader the scan came from; a typed code or a keyboard scanner is 'keyboard'.
  */
 export function startEntry(args: {
   operationId: string;
   raw: string;
   result: LookupResult | null;
   errorCode?: string;
+  profile?: ScanProfile;
 }): EntryDraft {
-  const { operationId, raw, result, errorCode } = args;
+  const { operationId, raw, result, errorCode, profile = 'keyboard' } = args;
   const reading = result?.reading ?? readBarcode(raw);
 
   const notes: string[] = [];
@@ -145,6 +150,7 @@ export function startEntry(args: {
     operationId,
     scans: [raw],
     gtin14: hasGtin(reading) ? reading.gtin14 : null,
+    scanProfile: profile,
     product: productFrom(result, notes),
     quantity: '1',
     lot: reading.lot?.value ?? '',
@@ -177,9 +183,13 @@ export function startManualEntry(operationId: string): EntryDraft {
 /**
  * Adds a scan to the open item, unless it is a different product or the list is full. Nothing is
  * looked up and nothing the person typed is replaced. On an item with no scans yet, this scan
- * becomes the first one, and so the barcode of the product.
+ * becomes the first one, and so the barcode of the product and the source of the item's profile.
  */
-export function addScan(entry: EntryDraft, raw: string): { entry: EntryDraft; notice: string } {
+export function addScan(
+  entry: EntryDraft,
+  raw: string,
+  profile: ScanProfile = 'keyboard',
+): { entry: EntryDraft; notice: string } {
   const reading = readBarcode(raw);
   if (hasGtin(reading) && entry.gtin14 !== null && reading.gtin14 !== entry.gtin14) {
     return { entry, notice: NOTICE_DIFFERENT_PRODUCT };
@@ -187,7 +197,10 @@ export function addScan(entry: EntryDraft, raw: string): { entry: EntryDraft; no
   if (entry.scans.length >= MAX_SCANS) return { entry, notice: NOTICE_TOO_MANY };
   if (entry.scans.length === 0) {
     const gtin14 = hasGtin(reading) ? reading.gtin14 : null;
-    return { entry: { ...entry, scans: [raw], gtin14 }, notice: NOTICE_FIRST_SCAN };
+    return {
+      entry: { ...entry, scans: [raw], gtin14, scanProfile: profile },
+      notice: NOTICE_FIRST_SCAN,
+    };
   }
   return { entry: { ...entry, scans: [...entry.scans, raw] }, notice: NOTICE_ATTACHED };
 }
@@ -289,6 +302,8 @@ function addCommandInput(entry: EntryDraft, mode: AddMode, location: string) {
       : {}),
     dates: entry.dates.map(toDateInput),
     scans: entry.scans,
+    // One profile for the whole item, from its first scan; an item with no barcode has none.
+    ...(entry.scanProfile === undefined ? {} : { scanProfile: entry.scanProfile }),
   };
 }
 

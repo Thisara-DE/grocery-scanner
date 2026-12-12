@@ -65,6 +65,13 @@ describe('App routes', () => {
     expect(screen.getByRole('link', { name: 'Back to the pantry' })).toHaveAttribute('href', '/');
   });
 
+  it('shows the Use up page at /use', async () => {
+    renderAt('/use');
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Use up' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Back to the pantry' })).toHaveAttribute('href', '/');
+  });
+
   it('shows the stock page at /stock/:stockId', async () => {
     renderAt('/stock/stk_missing');
 

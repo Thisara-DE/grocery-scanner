@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readBarcode } from '../domain/barcode';
 import { AddCommandSchema, MAX_INGREDIENTS_LENGTH } from '../domain/commands';
 import type { CatalogSuggestion, LookupResult } from '../server/lookup';
-import { checkEntry, startEntry, startManualEntry } from './addEntry';
+import { addScan, checkEntry, startEntry, startManualEntry } from './addEntry';
 
 const BARCODE = '012345678905';
 const OPERATION_ID = '5b0c6f6e-2d1e-4a55-9d2a-1f3f2f0b7a11';
@@ -76,5 +76,48 @@ describe('the place', () => {
       expect(checked.ok).toBe(false);
       if (!checked.ok) expect(checked.errors.location).toBe('Choose a place');
     }
+  });
+});
+
+describe('the scan profile', () => {
+  const noLookup: LookupResult = {
+    reading: readBarcode(BARCODE),
+    status: 'not_found',
+    product: null,
+    suggestion: null,
+  };
+  const named = (entry: ReturnType<typeof startEntry>) => {
+    if (entry.product.kind !== 'new') throw new Error('expected a new product');
+    return { ...entry, noDate: true, product: { ...entry.product, name: 'Chickpeas' } };
+  };
+  const commandOf = (entry: ReturnType<typeof startEntry>) => {
+    const checked = checkEntry(entry, 'initial_count', 'Kitchen Pantry');
+    if (!checked.ok) throw new Error(`entry was refused: ${JSON.stringify(checked.errors)}`);
+    return checked.command;
+  };
+
+  it('is the one the first scan came from', () => {
+    const entry = startEntry({
+      operationId: OPERATION_ID,
+      raw: BARCODE,
+      result: noLookup,
+      profile: 'camera_library',
+    });
+    expect(commandOf(named(entry)).scanProfile).toBe('camera_library');
+  });
+
+  it('is keyboard when the scan does not say', () => {
+    const entry = startEntry({ operationId: OPERATION_ID, raw: BARCODE, result: noLookup });
+    expect(commandOf(named(entry)).scanProfile).toBe('keyboard');
+  });
+
+  it('is left out for an item with no barcode', () => {
+    expect(commandOf(named(startManualEntry(OPERATION_ID)))).not.toHaveProperty('scanProfile');
+  });
+
+  it('comes from the first scan filed under an item that had none, and stays after that', () => {
+    const first = addScan(startManualEntry(OPERATION_ID), BARCODE, 'camera_builtin').entry;
+    const second = addScan(first, 'https://example.com/p/1', 'keyboard').entry;
+    expect(commandOf(named(second)).scanProfile).toBe('camera_builtin');
   });
 });

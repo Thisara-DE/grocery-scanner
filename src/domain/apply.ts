@@ -8,7 +8,7 @@
 import { applyAdd } from './apply-add';
 import { RuleError, type RuleCode } from './apply-helpers';
 import { applyClearCategory, applySetCategory } from './apply-category';
-import { applyAttachScan, applyRecount, applyUndo, applyUse } from './apply-stock';
+import { applyAttachScan, applyNoteScan, applyRecount, applyUndo, applyUse } from './apply-stock';
 import { CommandSchema, type Command } from './commands';
 import { emptyState, type OperationRecord, type PantryState, type ProductRecord } from './records';
 
@@ -46,6 +46,8 @@ function applyToRows(state: PantryState, command: Command, occurredAt: string): 
       return applyUndo(state, command, occurredAt);
     case 'attach_scan':
       return applyAttachScan(state, command, occurredAt);
+    case 'note_scan':
+      return applyNoteScan(state, command, occurredAt);
     case 'update_product':
       return applyUpdateProduct(state, command, occurredAt);
     case 'set_category':
