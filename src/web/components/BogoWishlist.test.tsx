@@ -114,7 +114,8 @@ describe('BogoWishlist: what each state says', () => {
     expect(screen.getByLabelText('Add an item')).toHaveAttribute('maxlength', '80');
     expect(screen.getByRole('button', { name: 'Add' })).toBeInTheDocument();
     expect(screen.queryByText(/Still waiting/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/^On BOGO/)).not.toBeInTheDocument();
+    // The ad is live, so its heading is there even with nothing under it.
+    expect(screen.getByRole('heading', { name: 'On BOGO this week (0)' })).toBeInTheDocument();
   });
 
   it('does not show the empty line while a search has narrowed the list to nothing', () => {
@@ -270,8 +271,25 @@ describe('BogoWishlist: matched wishes', () => {
     expect(screen.queryByText(/this week/)).not.toBeInTheDocument();
   });
 
-  it('leaves the heading out when no wish is matched', () => {
+  it('shows the heading with (0) and no list under it when a live ad matches no wish', () => {
     setup(viewOf(['Butter']));
+
+    const heading = screen.getByRole('heading', { name: 'On BOGO this week (0)' });
+    expect(heading).toBeInTheDocument();
+    expect(heading.closest('.bogo-wish-matched')?.querySelector('ul')).toBeNull();
+    // With no matched wish, Still waiting is open.
+    expect(stillWaiting(1).closest('details')).toHaveAttribute('open');
+  });
+
+  it('reads On BOGO from <date> (0) for an ad that has not started and matches no wish', () => {
+    setup(viewOf(['Butter'], { today: '2026-12-08' }), { upcomingFrom: '2026-12-09' });
+
+    expect(screen.getByRole('heading', { name: 'On BOGO from Dec 9 (0)' })).toBeInTheDocument();
+    expect(stillWaiting(1).closest('details')).toHaveAttribute('open');
+  });
+
+  it('draws no On BOGO heading when there is no ad', () => {
+    setup(viewOf(['Butter'], { ad: null }));
 
     expect(screen.queryByText(/^On BOGO/)).not.toBeInTheDocument();
   });
@@ -430,7 +448,7 @@ describe('BogoWishlist: a narrowed view', () => {
     setup(searchWishlist(view, 'butter'), { searching: true });
     expect(screen.getByText('Butter')).toBeInTheDocument();
     expect(screen.queryByText("Rao's marinara")).not.toBeInTheDocument();
-    expect(screen.queryByText(/^On BOGO/)).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'On BOGO this week (0)' })).toBeInTheDocument();
   });
 
   it("narrows by a deal's name", () => {

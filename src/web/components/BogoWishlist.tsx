@@ -169,26 +169,30 @@ export function BogoWishlist({
         <p className="bogo-quiet">Upload this week&apos;s ad to check your wishlist.</p>
       )}
 
-      {view.matched.length > 0 && (
+      {/* With a live ad the heading is always there and does not fold, even at (0); with no ad
+          or an ended one there is nothing to be on, so it is left out. */}
+      {view.heading !== 'none' && (
         <div className="bogo-wish-matched">
           <h3>{matchedHeading}</h3>
-          <ul className="bogo-wishes">
-            {view.matched.map((row) => (
-              <li key={row.wish.id} className="bogo-wish">
-                <WishHead row={row} busy={pending.has(row.wish.id)} onRemove={onRemove} />
-                <ul className="bogo-list">
-                  {row.deals.map((deal) => (
-                    <DealRow
-                      key={deal.item.id}
-                      row={deal}
-                      busy={pending.has(deal.item.id)}
-                      onToggleToBuy={onToggleToBuy}
-                    />
-                  ))}
-                </ul>
-              </li>
-            ))}
-          </ul>
+          {view.matched.length > 0 && (
+            <ul className="bogo-wishes">
+              {view.matched.map((row) => (
+                <li key={row.wish.id} className="bogo-wish">
+                  <WishHead row={row} busy={pending.has(row.wish.id)} onRemove={onRemove} />
+                  <ul className="bogo-list">
+                    {row.deals.map((deal) => (
+                      <DealRow
+                        key={deal.item.id}
+                        row={deal}
+                        busy={pending.has(deal.item.id)}
+                        onToggleToBuy={onToggleToBuy}
+                      />
+                    ))}
+                  </ul>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       )}
 

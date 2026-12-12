@@ -955,7 +955,9 @@ describe('BogoTab: the wishlist', () => {
       const waiting = wishlistRegion().getByText('Still waiting (1)').closest('details');
       expect(waiting).toHaveAttribute('open');
       expect(wishlistRegion().queryByText('hummus')).not.toBeInTheDocument();
-      expect(wishlistRegion().queryByText(/^On BOGO/)).not.toBeInTheDocument();
+      expect(
+        wishlistRegion().getByRole('heading', { name: 'On BOGO this week (0)' }),
+      ).toBeVisible();
     });
 
     it("narrows wishes by their deal's name", async () => {
