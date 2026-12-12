@@ -1,0 +1,377 @@
+import { act, renderHook, waitFor } from '@testing-library/react';
+import type { ReactNode } from 'react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Command } from '../domain/commands';
+import {
+  addCommand,
+  bestBefore,
+  CHICKPEAS_BARCODE,
+  consumeCommand,
+  prd,
+  stk,
+  undoCommand,
+  uuid,
+} from '../domain/test-helpers';
+import type { PantrySnapshot } from '../server/service';
+import * as api from './api';
+import { messageFor } from './messages';
+import { snapshotFrom } from './test-snapshot';
+import { PantryProvider, usePantry } from './usePantry';
+import { useUseUp } from './useUseUp';
+
+// Keep the real ApiError, replace only the two calls that would use the network.
+vi.mock('./api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./api')>()),
+  getPantry: vi.fn(),
+  postOperation: vi.fn(),
+}));
+
+const getPantry = vi.mocked(api.getPantry);
+const postOperation = vi.mocked(api.postOperation);
+
+const OTHER_PRODUCT = '4006381333931';
+const NOT_STOCKED = '028000033170';
+
+const tomatoes = {
+  newProduct: {
+    name: 'Mutti crushed tomatoes',
+    barcode: CHICKPEAS_BARCODE,
+    netQuantity: 28,
+    netUnit: 'oz',
+  },
+};
+
+/** Two tomato tins with a best before date, in Kitchen Pantry (stock row stk(1)). */
+const pantry = (extra: Command[] = []) =>
+  snapshotFrom([
+    addCommand(1, { product: tomatoes, quantity: 2, dates: [bestBefore('2027-06', 'month')] }),
+    ...extra,
+  ]);
+
+const afterOneUse = () => pantry([consumeCommand(10, stk(1), 1)]);
+
+beforeEach(() => {
+  getPantry.mockReset().mockResolvedValue(pantry());
+  postOperation.mockReset();
+  let counter = 100;
+  vi.stubGlobal('crypto', { randomUUID: () => uuid(++counter) });
+});
+
+/** Answers every post with this snapshot. */
+function answerWith(snapshot: PantrySnapshot) {
+  postOperation.mockImplementation((command) =>
+    Promise.resolve({ operationId: command.operationId, replayed: false, snapshot }),
+  );
+}
+
+function failWith(code: string) {
+  return new api.ApiError(code, 'server text that must never be shown');
+}
+
+async function renderUseUp() {
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <PantryProvider>{children}</PantryProvider>
+  );
+  const view = renderHook(() => ({ use: useUseUp(), pantry: usePantry() }), { wrapper });
+  await waitFor(() => expect(view.result.current.pantry.snapshot).not.toBeNull());
+  return view;
+}
+
+function posted(index: number): Command {
+  const call = postOperation.mock.calls[index];
+  if (call === undefined) throw new Error(`postOperation call ${index} did not happen`);
+  return call[0];
+}
+
+describe('useUseUp: taking one', () => {
+  it('posts one use with the scan, applies the snapshot and shows the card', async () => {
+    answerWith(afterOneUse());
+    const { result } = await renderUseUp();
+
+    await act(() => result.current.use.scan(CHICKPEAS_BARCODE, 'camera_builtin'));
+
+    expect(postOperation).toHaveBeenCalledTimes(1);
+    expect(posted(0)).toEqual({
+      action: 'use',
+      operationId: uuid(101),
+      stockId: stk(1),
+      quantity: 1,
+      reason: 'used',
+      scan: { raw: CHICKPEAS_BARCODE, profile: 'camera_builtin' },
+    });
+    expect(result.current.pantry.snapshot?.revision).toBe(2);
+    expect(result.current.use.last).toMatchObject({
+      operationId: uuid(101),
+      kind: 'took',
+      title: 'Took 1: Mutti crushed tomatoes, 28 oz',
+      detail: '1 left · best before Jun 2027 · Kitchen Pantry',
+      canUndo: true,
+    });
+    expect(result.current.use.earlier).toEqual([]);
+  });
+
+  it('says 0 left when it was the last one, and leaves the date out when there is none', async () => {
+    getPantry.mockResolvedValue(
+      snapshotFrom([addCommand(1, { product: tomatoes, quantity: 1, dates: [] })]),
+    );
+    answerWith(
+      snapshotFrom([
+        addCommand(1, { product: tomatoes, quantity: 1, dates: [] }),
+        consumeCommand(10, stk(1), 1),
+      ]),
+    );
+    const { result } = await renderUseUp();
+
+    await act(() => result.current.use.scan(CHICKPEAS_BARCODE, 'keyboard'));
+
+    expect(result.current.use.last?.detail).toBe('0 left · Kitchen Pantry');
+  });
+
+  it('ignores a second scan while a post is in flight', async () => {
+    let finish: (value: Awaited<ReturnType<typeof api.postOperation>>) => void = () => undefined;
+    postOperation.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    const { result } = await renderUseUp();
+
+    act(() => {
+      void result.current.use.scan(CHICKPEAS_BARCODE, 'camera_builtin');
+    });
+    expect(result.current.use.busy).toBe(true);
+    act(() => {
+      void result.current.use.scan(CHICKPEAS_BARCODE, 'camera_builtin');
+    });
+    expect(postOperation).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      finish({ operationId: uuid(101), replayed: false, snapshot: afterOneUse() });
+    });
+    expect(result.current.use.busy).toBe(false);
+  });
+
+  it('runs chooseStock again for +1 more, on the fresh snapshot', async () => {
+    // A second row of the same product, with a later date: it is only reached once row 1 is gone.
+    const twoRows = (extra: Command[] = []) =>
+      snapshotFrom([
+        addCommand(1, { product: tomatoes, quantity: 1, dates: [bestBefore('2027-06', 'month')] }),
+        addCommand(2, {
+          product: { productId: prd(1) },
+          quantity: 3,
+          location: 'Basement',
+          dates: [bestBefore('2028-01', 'month')],
+        }),
+        ...extra,
+      ]);
+    getPantry.mockResolvedValue(twoRows());
+    const { result } = await renderUseUp();
+
+    answerWith(twoRows([consumeCommand(10, stk(1), 1)]));
+    await act(() => result.current.use.scan(CHICKPEAS_BARCODE, 'camera_builtin'));
+    expect(result.current.use.last?.detail).toBe('0 left · best before Jun 2027 · Kitchen Pantry');
+
+    answerWith(twoRows([consumeCommand(10, stk(1), 1), consumeCommand(11, stk(2), 1)]));
+    await act(() => result.current.use.oneMore());
+
+    expect(posted(1)).toMatchObject({
+      action: 'use',
+      stockId: stk(2),
+      reason: 'used',
+      scan: { raw: CHICKPEAS_BARCODE, profile: 'camera_builtin' },
+    });
+    expect(result.current.use.last?.detail).toBe('2 left · best before Jan 2028 · Basement');
+    expect(result.current.use.earlier).toHaveLength(1);
+  });
+});
+
+describe('useUseUp: codes that take nothing', () => {
+  it('posts nothing for a code that is not a product code', async () => {
+    const { result } = await renderUseUp();
+
+    await act(() => result.current.use.scan('https://example.com/p/1', 'camera_builtin'));
+
+    expect(postOperation).not.toHaveBeenCalled();
+    expect(result.current.use.last).toMatchObject({
+      kind: 'not_product',
+      title: 'Not a product barcode. Nothing was changed.',
+      canUndo: false,
+    });
+  });
+
+  it('records a known product that is not in the pantry, by name', async () => {
+    getPantry.mockResolvedValue(
+      snapshotFrom([
+        addCommand(1, { product: tomatoes, quantity: 1, dates: [] }),
+        consumeCommand(2, stk(1), 1),
+      ]),
+    );
+    answerWith(pantry());
+    const { result } = await renderUseUp();
+
+    await act(() => result.current.use.scan(CHICKPEAS_BARCODE, 'camera_library'));
+
+    expect(posted(0)).toEqual({
+      action: 'note_scan',
+      operationId: uuid(101),
+      raw: CHICKPEAS_BARCODE,
+      profile: 'camera_library',
+    });
+    expect(result.current.use.last).toMatchObject({
+      kind: 'none',
+      title: 'Not in the pantry: Mutti crushed tomatoes. Nothing was changed.',
+      canUndo: false,
+    });
+  });
+
+  it('shows the code when the product is not known', async () => {
+    answerWith(pantry());
+    const { result } = await renderUseUp();
+
+    await act(() => result.current.use.scan(NOT_STOCKED, 'keyboard'));
+
+    expect(posted(0)).toMatchObject({ action: 'note_scan', raw: NOT_STOCKED, profile: 'keyboard' });
+    expect(result.current.use.last?.title).toBe(
+      'Not in the pantry: 028000033170. Nothing was changed.',
+    );
+  });
+});
+
+describe('useUseUp: undo and throwing away', () => {
+  it('undoes a card: posts undo for it, and the card reads Undone with no Undo', async () => {
+    answerWith(afterOneUse());
+    const { result } = await renderUseUp();
+    await act(() => result.current.use.scan(CHICKPEAS_BARCODE, 'camera_builtin'));
+
+    answerWith(pantry());
+    await act(() => result.current.use.undo(uuid(101)));
+
+    expect(posted(1)).toEqual(undoCommand(102, 101));
+    expect(result.current.use.last).toMatchObject({
+      operationId: uuid(101),
+      kind: 'undone',
+      title: 'Undone',
+      canUndo: false,
+    });
+    expect(result.current.pantry.snapshot?.revision).toBe(1);
+  });
+
+  it('keeps the card and shows why when an undo fails, and the next try reuses its id', async () => {
+    answerWith(afterOneUse());
+    const { result } = await renderUseUp();
+    await act(() => result.current.use.scan(CHICKPEAS_BARCODE, 'camera_builtin'));
+
+    postOperation.mockRejectedValueOnce(failWith('network_error'));
+    await act(() => result.current.use.undo(uuid(101)));
+    expect(result.current.use.last).toMatchObject({
+      kind: 'took',
+      canUndo: true,
+      error: messageFor('network_error'),
+    });
+
+    answerWith(pantry());
+    await act(() => result.current.use.undo(uuid(101)));
+    expect(posted(2).operationId).toBe(posted(1).operationId);
+    expect(result.current.use.last).toMatchObject({ kind: 'undone', error: null });
+  });
+
+  it('throws away instead: undoes the use, then uses the same row as discarded, with no scan', async () => {
+    answerWith(afterOneUse());
+    const { result } = await renderUseUp();
+    await act(() => result.current.use.scan(CHICKPEAS_BARCODE, 'camera_builtin'));
+
+    answerWith(afterOneUse());
+    await act(() => result.current.use.throwAway());
+
+    expect(posted(1)).toEqual(undoCommand(102, 101));
+    expect(posted(2)).toEqual({
+      action: 'use',
+      operationId: uuid(103),
+      stockId: stk(1),
+      quantity: 1,
+      reason: 'discarded',
+    });
+    expect(result.current.use.earlier).toEqual([]);
+    expect(result.current.use.last).toMatchObject({
+      operationId: uuid(103),
+      kind: 'threw_away',
+      title: 'Threw away 1: Mutti crushed tomatoes, 28 oz',
+      detail: '1 left · best before Jun 2027 · Kitchen Pantry',
+      canUndo: true,
+    });
+  });
+
+  it('puts it back when throwing away cannot be recorded, and Retry repeats only that post', async () => {
+    answerWith(afterOneUse());
+    const { result } = await renderUseUp();
+    await act(() => result.current.use.scan(CHICKPEAS_BARCODE, 'camera_builtin'));
+
+    postOperation
+      .mockResolvedValueOnce({ operationId: uuid(102), replayed: false, snapshot: pantry() })
+      .mockRejectedValueOnce(failWith('network_error'));
+    await act(() => result.current.use.throwAway());
+
+    expect(result.current.use.last).toMatchObject({
+      kind: 'failed',
+      title: 'Put back. Could not record it as thrown away.',
+      canRetry: true,
+    });
+
+    answerWith(afterOneUse());
+    await act(() => result.current.use.retry());
+
+    // Three posts before Retry (use, undo, discard) and one after: the discard again, same id.
+    expect(postOperation).toHaveBeenCalledTimes(4);
+    expect(posted(3)).toEqual(posted(2));
+    expect(result.current.use.last).toMatchObject({ kind: 'threw_away', operationId: uuid(103) });
+    expect(result.current.use.earlier).toEqual([]);
+  });
+});
+
+describe('useUseUp: failures', () => {
+  it('shows the app message and refreshes when someone else took the last one', async () => {
+    postOperation.mockRejectedValue(failWith('insufficient_stock'));
+    const { result } = await renderUseUp();
+    getPantry.mockClear();
+
+    await act(() => result.current.use.scan(CHICKPEAS_BARCODE, 'camera_builtin'));
+
+    expect(result.current.use.last).toMatchObject({
+      kind: 'failed',
+      title: messageFor('insufficient_stock'),
+      canRetry: false,
+    });
+    expect(getPantry).toHaveBeenCalledTimes(1);
+    const all = [result.current.use.last, ...result.current.use.earlier];
+    expect(all.some((entry) => entry?.kind === 'took')).toBe(false);
+  });
+
+  it('offers Retry after a network error, and Retry sends the same operation id', async () => {
+    postOperation.mockRejectedValueOnce(failWith('network_error'));
+    const { result } = await renderUseUp();
+
+    await act(() => result.current.use.scan(CHICKPEAS_BARCODE, 'camera_builtin'));
+    expect(result.current.use.last).toMatchObject({
+      kind: 'failed',
+      title: messageFor('network_error'),
+      canRetry: true,
+    });
+
+    answerWith(afterOneUse());
+    await act(() => result.current.use.retry());
+
+    expect(postOperation).toHaveBeenCalledTimes(2);
+    expect(posted(1)).toEqual(posted(0));
+    expect(result.current.use.last).toMatchObject({ kind: 'took', operationId: uuid(101) });
+    expect(result.current.use.earlier).toEqual([]);
+  });
+
+  it('ignores a scan until the pantry has loaded', async () => {
+    getPantry.mockReturnValue(new Promise(() => undefined));
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <PantryProvider>{children}</PantryProvider>
+    );
+    const { result } = renderHook(() => useUseUp(), { wrapper });
+
+    await act(() => result.current.scan(OTHER_PRODUCT, 'keyboard'));
+
+    expect(postOperation).not.toHaveBeenCalled();
+    expect(result.current.last).toBeNull();
+  });
+});

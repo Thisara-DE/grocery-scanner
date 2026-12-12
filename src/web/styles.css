@@ -1285,3 +1285,68 @@ fieldset > .choice:has(input:checked) {
 .camera-actions:empty {
   display: none;
 }
+
+/* The two buttons in the pantry page's header. */
+.header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+/* The Use up screen: the latest card sits between the camera and the typed field. */
+.use-latest {
+  margin: 1rem 0;
+}
+
+.use-latest:empty {
+  display: none;
+}
+
+.use-card {
+  margin: 0 0 0.75rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.use-card-title {
+  margin: 0;
+  font-weight: 600;
+}
+
+.use-card-detail {
+  margin: 0.25rem 0 0;
+  color: var(--muted);
+}
+
+/* Nothing was taken: a quieter card than the ones that changed the pantry. */
+.use-card-not_product,
+.use-card-none,
+.use-card-undone {
+  background: var(--surface-subtle);
+  box-shadow: none;
+}
+
+.use-card-failed {
+  border-color: var(--error-border);
+  background: var(--error-background);
+  color: var(--error-text);
+}
+
+.use-card-failed .use-card-detail {
+  color: inherit;
+}
+
+.use-card .actions {
+  margin-top: 0.75rem;
+}
+
+.use-card .actions:empty {
+  display: none;
+}
+
+.use-earlier h2 {
+  margin: 1.25rem 0 0.75rem;
+}

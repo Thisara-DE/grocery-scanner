@@ -10,6 +10,7 @@ import { NotBuiltTab } from './pages/NotBuiltTab';
 import { PantryLayout } from './pages/PantryLayout';
 import { SignInPage } from './pages/SignInPage';
 import { StockPage } from './pages/StockPage';
+import { UseUpPage } from './pages/UseUpPage';
 
 function NotFoundPage() {
   return (
@@ -39,6 +40,7 @@ export function App() {
             <Route path="bogo" element={<BogoTab />} />
           </Route>
           <Route path="/add" element={<AddPage />} />
+          <Route path="/use" element={<UseUpPage />} />
           <Route path="/stock/:stockId" element={<StockPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Routes>

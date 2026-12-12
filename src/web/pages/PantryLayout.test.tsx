@@ -167,6 +167,13 @@ describe('PantryLayout: search', () => {
     expect(container.querySelector('.pantry-page')).not.toBeNull();
   });
 
+  it('links to the Use up page from the header', async () => {
+    serve(chickpeasAndLentils());
+    renderAt();
+
+    expect(await screen.findByRole('link', { name: 'Use up' })).toHaveAttribute('href', '/use');
+  });
+
   it('links to the add page from the header', async () => {
     serve(chickpeasAndLentils());
     renderAt();

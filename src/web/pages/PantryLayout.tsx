@@ -42,9 +42,14 @@ export function PantryLayout() {
     <div className="pantry-page">
       <header className="page-header">
         <h1>Pantry</h1>
-        <Link className="button" to="/add">
-          Add groceries
-        </Link>
+        <div className="header-actions">
+          <Link className="button secondary" to="/use">
+            Use up
+          </Link>
+          <Link className="button" to="/add">
+            Add groceries
+          </Link>
+        </div>
       </header>
 
       {status === 'error' && (
