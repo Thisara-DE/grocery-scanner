@@ -84,3 +84,15 @@ export interface StockMatcher {
     products: readonly MatchProduct[],
   ): Promise<Array<{ item: number; same: number[]; similar: number[] }>>;
 }
+
+export interface WishChecker {
+  /**
+   * For each wish, the positions of the ad items that match it, as positions in the two lists given.
+   * Wishes with no match may be left out.
+   * @throws BogoCallFailedError | BogoUnavailableError
+   */
+  check(
+    wishes: readonly string[],
+    items: readonly MatchItem[],
+  ): Promise<Array<{ wish: number; items: number[] }>>;
+}

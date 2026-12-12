@@ -69,7 +69,7 @@ const CALL_TIMEOUT_MS = 90_000;
  * request details or the model's raw output. `subject` is what the call was about ("this page").
  * Anything that is not an SDK error is a bug in this code, so it is rethrown unchanged.
  */
-function throwCallFailure(error: unknown, subject: string): never {
+export function throwCallFailure(error: unknown, subject: string): never {
   if (error instanceof Anthropic.APIError) {
     const reason = safeReason(error);
     if (error.status !== undefined && REQUEST_STATUSES.has(error.status)) {
@@ -208,7 +208,7 @@ const MatchSchema = z.object({
 // The most one matching call may take; set on the call, like CALL_TIMEOUT_MS.
 const MATCH_TIMEOUT_MS = 60_000;
 
-const keepPositions = (positions: readonly number[], length: number): number[] =>
+export const keepPositions = (positions: readonly number[], length: number): number[] =>
   positions.filter((position) => Number.isInteger(position) && position >= 0 && position < length);
 
 /**
