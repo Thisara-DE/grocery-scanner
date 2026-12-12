@@ -224,6 +224,10 @@ export function useUseUp() {
     };
   }
 
+  /** True for an attempt that takes a package because a code was read (not undo or discard). */
+  const isTake = (attempt: Attempt) =>
+    attempt.command.action === 'use' && attempt.command.scan !== undefined;
+
   /** Chooses a row for the code in the pantry as it is now, and takes one from it. */
   async function takeFor(raw: string, profile: ScanProfile): Promise<void> {
     // The screen waits for the pantry before it reads anything, so this is only a safety net.
@@ -240,6 +244,17 @@ export function useUseUp() {
           },
         ),
       );
+      return;
+    }
+    // The same code again after a lost answer: send the first attempt once more, not a new one.
+    // If the first post did land, the server answers a repeated operation id with that result, so
+    // showing the package twice still takes only one.
+    const unanswered =
+      last?.canRetry === true && last.raw === raw
+        ? retries.current.get(last.operationId)
+        : undefined;
+    if (unanswered !== undefined && isTake(unanswered)) {
+      await post(unanswered);
       return;
     }
     // The scan is recorded even though nothing changed, so the journal shows what was read.
@@ -320,10 +335,13 @@ export function useUseUp() {
         await takeFor(last.raw, last.profile);
       }),
 
-    /** Sends the last card's failed attempt again, with the same operation id. */
-    retry: () =>
+    /**
+     * Sends a failed card's attempt again, with the same operation id. Without an id it is the
+     * latest card; a failed card that has moved to "Earlier this visit" keeps its Retry too.
+     */
+    retry: (operationId?: string) =>
       exclusive(async () => {
-        const attempt = last === null ? undefined : retries.current.get(last.operationId);
+        const attempt = retries.current.get(operationId ?? last?.operationId ?? '');
         if (attempt !== undefined) await post(attempt);
       }),
   };

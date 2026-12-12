@@ -159,8 +159,9 @@ export function useCameraReader({ onCode, paused, load, forceLibrary }: CameraRe
       frame = requestAnimationFrame(tick);
     };
 
-    // The reader starts loading at once (it can be a large download) and is reused if the camera
-    // is reopened. The empty catch only stops an unhandled-rejection warning; open() handles it.
+    // The reader starts loading at once (it can be a large download) and is reused when the camera
+    // is hidden and shown again; Start camera runs this setup again and loads it afresh. The empty
+    // catch only stops an unhandled-rejection warning; open() handles it.
     const detectorReady = load({ forceLibrary });
     detectorReady.catch(() => {});
 

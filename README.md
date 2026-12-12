@@ -8,8 +8,9 @@ computer and installs like an app.
 
 ## What it does
 
-- **Scan and go.** A USB barcode scanner or the keyboard both work. Known products are recognised
-  at once; new ones get a head start from [Open Food Facts](https://world.openfoodfacts.org).
+- **Scan and go.** The phone camera, a USB barcode scanner or the keyboard all work. Known
+  products are recognised at once; new ones get a head start from
+  [Open Food Facts](https://world.openfoodfacts.org).
 - **Dates that mean something.** "Best before", "use by" and friends are kept as printed, per lot,
   so the June tins and the August tins never get mixed up.
 - **Every change is a journal entry.** Nothing is overwritten; the pantry is rebuilt from the
@@ -110,4 +111,5 @@ Railway to deploy. No manual deploys, no Friday-evening surprises (well, fewer).
 
 ## Not yet
 
-Shopping lists from recipes, date reminders and a spreadsheet view are on the list. The cumin situation is being monitored.
+Shopping lists from recipes, date reminders and a spreadsheet view are on the list. The cumin
+situation is being monitored.

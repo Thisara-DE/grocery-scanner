@@ -100,7 +100,8 @@ test('the camera takes one package, undo puts it back, and an unknown code chang
   await expect(page.getByText('Took 1: Use up tomatoes')).toBeVisible();
   await expect(page.getByText('1 left · best before Jun 2027 · Kitchen Pantry')).toBeVisible();
 
-  // The package leaves the picture, so the same code can be read again later.
+  // The person moves the package away, as they would after the read. The reader reports a code
+  // once and holds it until the view has been empty for a moment, so this is the realistic end.
   await showToCamera(page, null);
 
   await page.getByRole('button', { name: 'Undo' }).click();

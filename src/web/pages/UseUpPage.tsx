@@ -61,8 +61,8 @@ function UseCard({ entry, isLast, busy, use }: CardProps) {
             </button>
           </>
         )}
-        {isLast && entry.canRetry && (
-          <button type="button" disabled={busy} onClick={() => void use.retry()}>
+        {entry.canRetry && (
+          <button type="button" disabled={busy} onClick={() => void use.retry(entry.operationId)}>
             Retry
           </button>
         )}
@@ -112,6 +112,9 @@ export function UseUpPage() {
         paused={busy || snapshot === null}
         forceLibrary={params.get('reader') === 'library'}
       />
+
+      {/* While a post is out, a code shown to the camera or typed is not read; this says why. */}
+      {busy && <p role="status">Saving…</p>}
 
       {/* A live region, so a screen reader says what the latest scan did. */}
       <div className="use-latest" aria-live="polite">

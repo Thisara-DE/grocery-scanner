@@ -362,6 +362,56 @@ describe('useUseUp: failures', () => {
     expect(result.current.use.earlier).toEqual([]);
   });
 
+  it('sends the same operation id when the same code is shown again after a lost answer', async () => {
+    // The first post may have landed. A fresh id would take a second package for one showing.
+    postOperation.mockRejectedValueOnce(failWith('network_error'));
+    const { result } = await renderUseUp();
+    await act(() => result.current.use.scan(CHICKPEAS_BARCODE, 'camera_builtin'));
+
+    answerWith(afterOneUse());
+    await act(() => result.current.use.scan(CHICKPEAS_BARCODE, 'camera_builtin'));
+
+    expect(postOperation).toHaveBeenCalledTimes(2);
+    expect(posted(1)).toEqual(posted(0));
+    expect(result.current.use.last).toMatchObject({ kind: 'took', operationId: uuid(101) });
+    expect(result.current.use.earlier).toEqual([]);
+  });
+
+  it("keeps Retry on a failed card that has moved down, and it sends that card's own command", async () => {
+    postOperation.mockRejectedValueOnce(failWith('network_error'));
+    const { result } = await renderUseUp();
+    await act(() => result.current.use.scan(CHICKPEAS_BARCODE, 'camera_builtin'));
+
+    // A different code goes on as usual and pushes the failed card into the earlier list.
+    answerWith(pantry());
+    await act(() => result.current.use.scan(NOT_STOCKED, 'camera_builtin'));
+    expect(posted(1)).toMatchObject({ action: 'note_scan', operationId: uuid(102) });
+    expect(result.current.use.earlier).toHaveLength(1);
+    expect(result.current.use.earlier[0]).toMatchObject({ kind: 'failed', canRetry: true });
+
+    answerWith(afterOneUse());
+    await act(() => result.current.use.retry(uuid(101)));
+
+    expect(postOperation).toHaveBeenCalledTimes(3);
+    expect(posted(2)).toEqual(posted(0));
+    expect(result.current.use.last).toMatchObject({ kind: 'none', operationId: uuid(102) });
+    expect(result.current.use.earlier[0]).toMatchObject({ kind: 'took', operationId: uuid(101) });
+  });
+
+  it('treats the same code as a new scan after a failure that is not a lost answer', async () => {
+    postOperation.mockRejectedValueOnce(failWith('insufficient_stock'));
+    const { result } = await renderUseUp();
+    await act(() => result.current.use.scan(CHICKPEAS_BARCODE, 'camera_builtin'));
+    expect(result.current.use.last).toMatchObject({ kind: 'failed', canRetry: false });
+
+    answerWith(afterOneUse());
+    await act(() => result.current.use.scan(CHICKPEAS_BARCODE, 'camera_builtin'));
+
+    expect(postOperation).toHaveBeenCalledTimes(2);
+    expect(posted(1).operationId).toBe(uuid(102));
+    expect(result.current.use.last).toMatchObject({ kind: 'took', operationId: uuid(102) });
+  });
+
   it('ignores a scan until the pantry has loaded', async () => {
     getPantry.mockReturnValue(new Promise(() => undefined));
     const wrapper = ({ children }: { children: ReactNode }) => (

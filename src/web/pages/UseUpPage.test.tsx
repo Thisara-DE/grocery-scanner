@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -180,6 +180,39 @@ describe('UseUpPage', () => {
 
     expect(await screen.findByText('Took 1: Mutti crushed tomatoes, 28 oz')).toBeInTheDocument();
     expect(posted(1)).toEqual(posted(0));
+  });
+
+  it('keeps Retry on a failed card under "Earlier this visit"', async () => {
+    postOperation.mockRejectedValueOnce(new api.ApiError('network_error', 'down'));
+    const user = await renderPage();
+    await user.click(screen.getByRole('button', { name: 'Read tomatoes' }));
+    await screen.findByText(messageFor('network_error'));
+    await user.click(screen.getByRole('button', { name: 'Read unknown' }));
+    const heading = await screen.findByRole('heading', { name: 'Earlier this visit' });
+    const earlier = heading.parentElement;
+    if (earlier === null) throw new Error('the heading has no section');
+
+    await user.click(within(earlier).getByRole('button', { name: 'Retry' }));
+
+    expect(await within(earlier).findByText('Took 1: Mutti crushed tomatoes, 28 oz')).toBeVisible();
+    expect(posted(2)).toEqual(posted(0));
+  });
+
+  it('says Saving… while a post is in flight, and stops when it is done', async () => {
+    let finish: (value: Awaited<ReturnType<typeof api.postOperation>>) => void = () => undefined;
+    postOperation.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    const user = await renderPage();
+    expect(screen.queryByText('Saving…')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Read tomatoes' }));
+
+    expect(screen.getByRole('status')).toHaveTextContent('Saving…');
+
+    await act(async () => {
+      finish({ operationId: uuid(101), replayed: false, snapshot: afterOneUse });
+    });
+    expect(await screen.findByText('Took 1: Mutti crushed tomatoes, 28 oz')).toBeInTheDocument();
+    expect(screen.queryByText('Saving…')).not.toBeInTheDocument();
   });
 
   it('shows the words for a taken last package, with no Retry', async () => {
