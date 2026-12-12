@@ -17,7 +17,8 @@
     "prepare": "node scripts/prepare.mjs",
     "demo": "npm run build && tsx scripts/demo.ts",
     "sort-check": "tsx --env-file-if-exists=.env scripts/sort-check.ts",
-    "bogo-check": "tsx --env-file-if-exists=.env scripts/bogo-check.ts"
+    "bogo-check": "tsx --env-file-if-exists=.env scripts/bogo-check.ts",
+    "wishlist-check": "tsx --env-file-if-exists=.env scripts/wishlist-check.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",
