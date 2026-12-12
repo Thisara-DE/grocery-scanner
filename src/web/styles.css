@@ -1251,6 +1251,11 @@ fieldset > .choice:has(input:checked) {
   background: #000;
 }
 
+/* `display: block` above would otherwise win over the hidden attribute. */
+.camera-video[hidden] {
+  display: none;
+}
+
 .camera-status {
   margin: 0;
   padding: 0.5rem 0.75rem;
