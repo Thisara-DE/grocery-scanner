@@ -1,0 +1,307 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Camera barcode test</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        font-family: system-ui, sans-serif;
+      }
+      body {
+        margin: 0 auto;
+        max-width: 34rem;
+        padding: 0.75rem;
+      }
+      h1 {
+        font-size: 1.15rem;
+        margin: 0 0 0.5rem;
+      }
+      video {
+        width: 100%;
+        max-height: 45vh;
+        background: #000;
+        border-radius: 0.5rem;
+        object-fit: cover;
+      }
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        margin: 0.5rem 0;
+      }
+      button {
+        font: inherit;
+        padding: 0.6rem 0.9rem;
+        border-radius: 0.5rem;
+        border: 1px solid #8886;
+        background: transparent;
+        color: inherit;
+      }
+      button[aria-pressed='true'] {
+        background: #2563eb;
+        border-color: #2563eb;
+        color: #fff;
+      }
+      button:disabled {
+        opacity: 0.45;
+      }
+      #status {
+        min-height: 1.4em;
+        margin: 0.25rem 0;
+      }
+      #last {
+        font-size: 1.3rem;
+        font-weight: 600;
+        min-height: 1.6em;
+      }
+      .bad {
+        color: #dc2626;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 0.9rem;
+      }
+      th,
+      td {
+        text-align: left;
+        padding: 0.3rem 0.4rem;
+        border-bottom: 1px solid #8883;
+      }
+      td.num,
+      th.num {
+        text-align: right;
+      }
+      small {
+        opacity: 0.75;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Camera barcode test</h1>
+    <video id="video" playsinline muted></video>
+
+    <div class="row">
+      <button id="start">Start camera</button>
+      <button id="torch" disabled>Light</button>
+      <button id="clear">Clear list</button>
+    </div>
+    <div class="row" role="group" aria-label="Reader">
+      <button id="useBuiltIn" aria-pressed="false">Built-in reader</button>
+      <button id="useLibrary" aria-pressed="false">Library reader</button>
+    </div>
+
+    <p id="status">Tap "Start camera", then point at a barcode.</p>
+    <p id="last"></p>
+    <p id="summary"><small>No reads yet.</small></p>
+
+    <table>
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>Code</th>
+          <th>Reader</th>
+          <th class="num">Seconds</th>
+        </tr>
+      </thead>
+      <tbody id="log"></tbody>
+    </table>
+    <p>
+      <small
+        >"Seconds" counts from the moment the camera was ready for the next item (start, or the
+        previous barcode leaving the view) until this one was read. A red code failed its check
+        digit: a misread.</small
+      >
+    </p>
+
+    <script type="module">
+      import { BarcodeDetector as LibraryDetector } from 'https://cdn.jsdelivr.net/npm/barcode-detector@3/dist/es/ponyfill.min.js';
+
+      const FORMATS = ['upc_a', 'upc_e', 'ean_13', 'ean_8'];
+      // A code must stay out of view this long before the same code counts again.
+      const GONE_MS = 1000;
+
+      const $ = (id) => document.getElementById(id);
+      const video = $('video');
+      const statusLine = $('status');
+
+      const readers = { builtIn: null, library: null };
+      let engine = 'library';
+      let track = null;
+      let torchOn = false;
+      let running = false;
+
+      let readyAt = 0; // when the camera became ready for the next item
+      let lastCode = '';
+      let lastSeenAt = 0;
+      const reads = [];
+
+      function setStatus(text) {
+        statusLine.textContent = text;
+      }
+
+      /** True when the last digit of a UPC-A / EAN-13 / EAN-8 code matches the others. */
+      function checkDigitOk(code) {
+        if (!/^\d+$/.test(code) || ![8, 12, 13].includes(code.length)) return true; // UPC-E etc.
+        const digits = [...code].map(Number);
+        const check = digits.pop();
+        // Weights 3,1,3,1... counted from the right of the remaining digits.
+        const sum = digits.reverse().reduce((total, d, i) => total + d * (i % 2 === 0 ? 3 : 1), 0);
+        return (10 - (sum % 10)) % 10 === check;
+      }
+
+      async function prepareReaders() {
+        readers.library = new LibraryDetector({ formats: FORMATS });
+        if ('BarcodeDetector' in window) {
+          try {
+            const supported = await window.BarcodeDetector.getSupportedFormats();
+            const usable = FORMATS.filter((format) => supported.includes(format));
+            if (usable.length > 0) readers.builtIn = new window.BarcodeDetector({ formats: usable });
+          } catch {
+            readers.builtIn = null;
+          }
+        }
+        $('useBuiltIn').disabled = readers.builtIn === null;
+        if (readers.builtIn === null) $('useBuiltIn').textContent = 'Built-in reader (not on this phone)';
+        choose(readers.builtIn ? 'builtIn' : 'library');
+      }
+
+      function choose(next) {
+        engine = next;
+        $('useBuiltIn').setAttribute('aria-pressed', String(engine === 'builtIn'));
+        $('useLibrary').setAttribute('aria-pressed', String(engine === 'library'));
+        readyAt = performance.now();
+        lastCode = '';
+      }
+
+      function buzz() {
+        if (navigator.vibrate) navigator.vibrate(60);
+      }
+
+      function record(code, format, seconds) {
+        const ok = checkDigitOk(code);
+        reads.push({ code, engine, seconds, ok });
+
+        $('last').textContent = `${code} (${format})`;
+        $('last').className = ok ? '' : 'bad';
+
+        const row = document.createElement('tr');
+        const cells = [
+          String(reads.length),
+          code,
+          engine === 'builtIn' ? 'Built-in' : 'Library',
+          seconds.toFixed(1),
+        ];
+        cells.forEach((text, index) => {
+          const cell = document.createElement('td');
+          cell.textContent = text;
+          if (index === 1 && !ok) cell.className = 'bad';
+          if (index === 3) cell.className = 'num';
+          row.append(cell);
+        });
+        $('log').prepend(row);
+        summarize();
+      }
+
+      function summarize() {
+        if (reads.length === 0) {
+          $('summary').innerHTML = '<small>No reads yet.</small>';
+          return;
+        }
+        const parts = ['builtIn', 'library']
+          .map((name) => {
+            const mine = reads.filter((read) => read.engine === name);
+            if (mine.length === 0) return '';
+            const sorted = mine.map((read) => read.seconds).sort((a, b) => a - b);
+            const median = sorted[Math.floor(sorted.length / 2)];
+            const bad = mine.filter((read) => !read.ok).length;
+            const label = name === 'builtIn' ? 'Built-in' : 'Library';
+            return `${label}: ${mine.length} reads, median ${median.toFixed(1)} s, ${bad} misread`;
+          })
+          .filter(Boolean);
+        $('summary').textContent = parts.join(' · ');
+      }
+
+      async function loop() {
+        while (running) {
+          const reader = readers[engine];
+          let found = [];
+          try {
+            if (video.readyState >= 2) found = await reader.detect(video);
+          } catch (error) {
+            setStatus(`Reader error: ${error.message}`);
+          }
+          const now = performance.now();
+
+          if (found.length > 0) {
+            const { rawValue, format } = found[0];
+            if (rawValue !== lastCode) {
+              record(rawValue, format, (now - readyAt) / 1000);
+              buzz();
+              lastCode = rawValue;
+              setStatus('Read. Move it away, then show the next one.');
+            }
+            lastSeenAt = now;
+          } else if (lastCode !== '' && now - lastSeenAt > GONE_MS) {
+            lastCode = '';
+            readyAt = now;
+            setStatus('Ready for the next barcode.');
+          }
+          // One pass per screen frame at most.
+          await new Promise((resolve) => requestAnimationFrame(resolve));
+        }
+      }
+
+      async function start() {
+        if (running) return;
+        if (!navigator.mediaDevices?.getUserMedia) {
+          setStatus('This browser gives pages no camera (the page must be opened over https).');
+          return;
+        }
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({
+            audio: false,
+            video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+          });
+          video.srcObject = stream;
+          await video.play();
+          track = stream.getVideoTracks()[0];
+          $('torch').disabled = !track.getCapabilities?.().torch;
+        } catch (error) {
+          setStatus(`Camera not available: ${error.name}. Allow the camera for this page and try again.`);
+          return;
+        }
+        running = true;
+        readyAt = performance.now();
+        $('start').disabled = true;
+        setStatus('Ready. Point at a barcode.');
+        loop();
+      }
+
+      $('start').addEventListener('click', start);
+      $('useBuiltIn').addEventListener('click', () => choose('builtIn'));
+      $('useLibrary').addEventListener('click', () => choose('library'));
+      $('clear').addEventListener('click', () => {
+        reads.length = 0;
+        $('log').replaceChildren();
+        $('last').textContent = '';
+        summarize();
+      });
+      $('torch').addEventListener('click', async () => {
+        if (!track) return;
+        torchOn = !torchOn;
+        try {
+          await track.applyConstraints({ advanced: [{ torch: torchOn }] });
+          $('torch').setAttribute('aria-pressed', String(torchOn));
+        } catch {
+          torchOn = false;
+        }
+      });
+
+      prepareReaders().catch((error) => setStatus(`Could not load the readers: ${error.message}`));
+    </script>
+  </body>
+</html>
