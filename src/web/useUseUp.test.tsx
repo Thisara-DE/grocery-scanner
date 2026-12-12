@@ -398,6 +398,64 @@ describe('useUseUp: failures', () => {
     expect(result.current.use.earlier[0]).toMatchObject({ kind: 'took', operationId: uuid(101) });
   });
 
+  describe('a lost answer for package A, then package B, then A again', () => {
+    // Two products, so B is a real take whose card goes on top of A's failed card.
+    const twoProducts = (extra: Command[] = []) =>
+      snapshotFrom([
+        addCommand(1, { product: tomatoes, quantity: 2, dates: [bestBefore('2027-06', 'month')] }),
+        addCommand(2, {
+          product: { newProduct: { name: 'Pasta', barcode: OTHER_PRODUCT } },
+          quantity: 2,
+        }),
+        ...extra,
+      ]);
+
+    async function lostThenOther() {
+      getPantry.mockResolvedValue(twoProducts());
+      postOperation.mockRejectedValueOnce(failWith('network_error'));
+      const view = await renderUseUp();
+      await act(() => view.result.current.use.scan(CHICKPEAS_BARCODE, 'camera_builtin'));
+
+      answerWith(twoProducts([consumeCommand(10, stk(2), 1)]));
+      await act(() => view.result.current.use.scan(OTHER_PRODUCT, 'camera_builtin'));
+      expect(view.result.current.use.last).toMatchObject({ kind: 'took', operationId: uuid(102) });
+      expect(view.result.current.use.earlier[0]).toMatchObject({ kind: 'failed', canRetry: true });
+      return view;
+    }
+
+    it("sends A's first attempt again, not a new take, although B's card is on top", async () => {
+      // A's first post may have landed. A fresh id here would take a second package for one showing.
+      const { result } = await lostThenOther();
+
+      answerWith(twoProducts([consumeCommand(10, stk(1), 1)]));
+      await act(() => result.current.use.scan(CHICKPEAS_BARCODE, 'camera_builtin'));
+
+      expect(postOperation).toHaveBeenCalledTimes(3);
+      expect(posted(2)).toEqual(posted(0));
+      // The earlier card is the one that changes; B's card stays on top.
+      expect(result.current.use.last).toMatchObject({ kind: 'took', operationId: uuid(102) });
+      expect(result.current.use.earlier).toHaveLength(1);
+      expect(result.current.use.earlier[0]).toMatchObject({ kind: 'took', operationId: uuid(101) });
+    });
+
+    it('takes a genuine second package of A once the retried attempt has worked', async () => {
+      const { result } = await lostThenOther();
+      answerWith(twoProducts([consumeCommand(10, stk(1), 1)]));
+      await act(() => result.current.use.scan(CHICKPEAS_BARCODE, 'camera_builtin'));
+
+      await act(() => result.current.use.scan(CHICKPEAS_BARCODE, 'camera_builtin'));
+
+      expect(postOperation).toHaveBeenCalledTimes(4);
+      expect(posted(3)).toMatchObject({
+        action: 'use',
+        stockId: stk(1),
+        scan: { raw: CHICKPEAS_BARCODE },
+      });
+      expect(posted(3).operationId).not.toBe(posted(0).operationId);
+      expect(result.current.use.last).toMatchObject({ kind: 'took', operationId: uuid(103) });
+    });
+  });
+
   it('treats the same code as a new scan after a failure that is not a lost answer', async () => {
     postOperation.mockRejectedValueOnce(failWith('insufficient_stock'));
     const { result } = await renderUseUp();

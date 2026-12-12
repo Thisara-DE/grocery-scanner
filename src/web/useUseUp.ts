@@ -248,14 +248,16 @@ export function useUseUp() {
     }
     // The same code again after a lost answer: send the first attempt once more, not a new one.
     // If the first post did land, the server answers a repeated operation id with that result, so
-    // showing the package twice still takes only one.
-    const unanswered =
-      last?.canRetry === true && last.raw === raw
-        ? retries.current.get(last.operationId)
-        : undefined;
-    if (unanswered !== undefined && isTake(unanswered)) {
-      await post(unanswered);
-      return;
+    // showing the package twice still takes only one. Look at every card, newest first, not just
+    // the top one: a different code scanned in between pushes the failed card down, and a fresh id
+    // then would take a second package if the first post had landed.
+    for (const entry of entries) {
+      if (!entry.canRetry || entry.raw !== raw) continue;
+      const unanswered = retries.current.get(entry.operationId);
+      if (unanswered !== undefined && isTake(unanswered)) {
+        await post(unanswered);
+        return;
+      }
     }
     // The scan is recorded even though nothing changed, so the journal shows what was read.
     const attempt =
