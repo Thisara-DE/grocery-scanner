@@ -75,7 +75,7 @@ describe('loadDetector', () => {
 });
 
 describe('loadDetector, the library module', () => {
-  it('asks for the app own .wasm, and waits for it', async () => {
+  it('asks for its .wasm from the app, and waits for it', async () => {
     await loadDetector({ forceLibrary: true });
     expect(prepareZXingModule).toHaveBeenCalledWith(
       expect.objectContaining({ fireImmediately: true, overrides: expect.any(Object) }),
