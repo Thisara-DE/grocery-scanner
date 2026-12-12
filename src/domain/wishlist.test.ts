@@ -207,6 +207,49 @@ describe('applyAnswers', () => {
     expect(list.wishes[0]?.answer?.itemIds).toEqual(ids.slice(0, WISHLIST_LIMITS.dealsPerWish));
   });
 
+  it('applyAnswers merges the entries of one wish, in the order given', () => {
+    const list = applyAnswers(
+      listOf('olive oil'),
+      'ad_1',
+      [
+        { wishId: 'w1', itemIds: ['itm_1'] },
+        { wishId: 'w1', itemIds: ['itm_2'] },
+      ],
+      ['w1'],
+      NOW,
+    );
+    expect(list.wishes[0]?.answer?.itemIds).toEqual(['itm_1', 'itm_2']);
+  });
+
+  it('applyAnswers de-duplicates an overlap between entries of one wish', () => {
+    const list = applyAnswers(
+      listOf('olive oil'),
+      'ad_1',
+      [
+        { wishId: 'w1', itemIds: ['itm_1', 'itm_2'] },
+        { wishId: 'w1', itemIds: ['itm_2', 'itm_3'] },
+      ],
+      ['w1'],
+      NOW,
+    );
+    expect(list.wishes[0]?.answer?.itemIds).toEqual(['itm_1', 'itm_2', 'itm_3']);
+  });
+
+  it('applyAnswers cuts the merged ids of one wish to 10', () => {
+    const ids = Array.from({ length: 12 }, (_, index) => `itm_${index + 1}`);
+    const list = applyAnswers(
+      listOf('olive oil'),
+      'ad_1',
+      [
+        { wishId: 'w1', itemIds: ids.slice(0, 6) },
+        { wishId: 'w1', itemIds: ids.slice(6) },
+      ],
+      ['w1'],
+      NOW,
+    );
+    expect(list.wishes[0]?.answer?.itemIds).toEqual(ids.slice(0, WISHLIST_LIMITS.dealsPerWish));
+  });
+
   it('applyAnswers clears gaveUpAdId', () => {
     const gaveUp = recordGaveUp(listOf('olive oil'), 'ad_1');
     expect(applyAnswers(gaveUp, 'ad_1', [], ['w1'], NOW).gaveUpAdId).toBe('');

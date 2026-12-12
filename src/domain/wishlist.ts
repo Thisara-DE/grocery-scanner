@@ -106,9 +106,10 @@ export function applyAnswers(
   checkedWishIds: readonly string[],
   now: string,
 ): Wishlist {
-  const found = new Map<string, readonly string[]>();
+  // The checker may name one wish in several entries; every entry counts, first-seen order kept.
+  const found = new Map<string, string[]>();
   for (const { wishId, itemIds } of answers) {
-    if (!found.has(wishId)) found.set(wishId, itemIds);
+    found.set(wishId, [...(found.get(wishId) ?? []), ...itemIds]);
   }
   const checked = new Set(checkedWishIds);
   return {

@@ -16,6 +16,7 @@
 import { readFile } from 'node:fs/promises';
 import Anthropic from '@anthropic-ai/sdk';
 import { z } from 'zod';
+import { WISHLIST_LIMITS } from '../src/domain/wishlist';
 import { BogoCallFailedError, BogoUnavailableError } from '../src/server/bogo-reader';
 import { createClaudeWishChecker } from '../src/server/claude-wishlist';
 
@@ -87,7 +88,10 @@ async function main(): Promise<void> {
       const found = answers
         .filter((answer) => answer.wish === index)
         .flatMap((answer) => answer.items);
-      const positions = [...new Set(found)].sort((a, b) => a - b);
+      // Cut the way the tab cuts (first-seen order), then listed in ad order.
+      const positions = [...new Set(found)]
+        .slice(0, WISHLIST_LIMITS.dealsPerWish)
+        .sort((a, b) => a - b);
       if (positions.length === 0) {
         console.log('  (no match)');
         continue;
