@@ -59,7 +59,16 @@ export default defineConfig({
         // uploads a weekly ad, on a phone or computer with a connection. Leaving it out keeps it
         // from being downloaded with every install and update of the app. Its names are the
         // chunk's (src/web/bogo/pdfReader.ts) and the worker file's, whatever hash follows.
-        globIgnores: ['**/pdfReader-*.js', '**/pdf.worker.min-*.mjs'],
+        // The same goes for the barcode library (src/web/scan/detector.ts): its code, the tiny
+        // module that holds its .wasm address, and the ~1 MB .wasm. Only a phone whose browser
+        // has no barcode reader of its own ever downloads them.
+        globIgnores: [
+          '**/pdfReader-*.js',
+          '**/pdf.worker.min-*.mjs',
+          '**/ponyfill-*.js',
+          '**/zxing_reader-*.js',
+          '**/zxing_reader-*.wasm',
+        ],
       },
     }),
   ],

@@ -1233,3 +1233,50 @@ fieldset > .choice:has(input:checked) {
   grid-template-columns: 1fr 1fr;
   gap: 0.75rem;
 }
+
+/* The live camera: the picture, one status line, and the few buttons that go with it. */
+.camera-reader {
+  display: grid;
+  gap: 0.5rem;
+}
+
+/* Black behind the picture in both themes: it shows until the first frame arrives. */
+.camera-video {
+  display: block;
+  width: 100%;
+  max-height: 50dvh;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border-radius: var(--radius-card);
+  background: #000;
+}
+
+.camera-status {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--radius);
+  background: var(--surface-subtle);
+  color: var(--muted);
+}
+
+/* A code was just read: the one status that asks the person to do something. */
+.camera-status-read {
+  background: var(--accent-soft);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.camera-status-unavailable {
+  background: var(--warning-background);
+  color: var(--warning-text);
+}
+
+.camera-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.camera-actions:empty {
+  display: none;
+}

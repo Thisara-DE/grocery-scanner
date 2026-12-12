@@ -1,0 +1,301 @@
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Detector } from '../scan/detector';
+import { CameraReader } from './CameraReader';
+
+const CODE = '036000291452';
+const OTHER = '5012345678900';
+
+/** What the fake camera currently "sees". The fake detector reads it on every frame. */
+let scene: { value: string | null };
+let tracks: { stop: ReturnType<typeof vi.fn>; applyConstraints: ReturnType<typeof vi.fn> }[];
+let getUserMedia: ReturnType<typeof vi.fn>;
+let capabilities: Record<string, unknown>;
+
+function makeStream() {
+  const track = {
+    stop: vi.fn(),
+    applyConstraints: vi.fn(() => Promise.resolve()),
+    getCapabilities: () => capabilities,
+  };
+  tracks.push(track);
+  return { getTracks: () => [track], getVideoTracks: () => [track] };
+}
+
+function makeLoad(profile: Detector['profile'] = 'camera_builtin') {
+  const detector: Detector = { profile, detect: () => Promise.resolve(scene.value) };
+  return vi.fn(() => Promise.resolve(detector));
+}
+
+/** Lets the fake clock run: about sixty frames a second, each one waiting for its detect. */
+async function run(ms: number) {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+}
+const FRAME = 20;
+
+function setVisibility(state: 'visible' | 'hidden') {
+  Object.defineProperty(document, 'visibilityState', { configurable: true, value: state });
+  act(() => {
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  scene = { value: null };
+  tracks = [];
+  capabilities = {};
+  getUserMedia = vi.fn(() => Promise.resolve(makeStream()));
+  Object.defineProperty(navigator, 'mediaDevices', {
+    configurable: true,
+    value: { getUserMedia },
+  });
+  vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
+});
+
+afterEach(() => {
+  Reflect.deleteProperty(navigator, 'mediaDevices');
+  Reflect.deleteProperty(navigator, 'vibrate');
+  Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+  vi.restoreAllMocks();
+});
+
+describe('CameraReader', () => {
+  it('asks for the rear camera, without sound', async () => {
+    render(<CameraReader onCode={vi.fn()} load={makeLoad()} />);
+    await run(FRAME);
+    expect(getUserMedia).toHaveBeenCalledWith({
+      audio: false,
+      video: {
+        facingMode: { ideal: 'environment' },
+        width: { ideal: 1920 },
+        height: { ideal: 1080 },
+      },
+    });
+  });
+
+  it('says it is starting, then ready', async () => {
+    render(<CameraReader onCode={vi.fn()} load={makeLoad()} />);
+    expect(screen.getByRole('status')).toHaveTextContent('Starting the camera…');
+    await run(FRAME);
+    expect(screen.getByRole('status')).toHaveTextContent('Ready for the next barcode.');
+  });
+
+  it('reports a code once after three matching frames, with the reader profile', async () => {
+    const onCode = vi.fn();
+    render(<CameraReader onCode={onCode} load={makeLoad('camera_library')} />);
+    await run(FRAME);
+
+    scene.value = CODE;
+    await run(FRAME * 10);
+
+    expect(onCode).toHaveBeenCalledTimes(1);
+    expect(onCode).toHaveBeenCalledWith(CODE, 'camera_library');
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Read. Move it away, then show the next one.',
+    );
+  });
+
+  it('goes back to ready once the barcode has been out of view', async () => {
+    render(<CameraReader onCode={vi.fn()} load={makeLoad()} />);
+    await run(FRAME);
+    scene.value = CODE;
+    await run(FRAME * 5);
+    scene.value = null;
+    await run(2000);
+    // The "gone" gap is judged at the next barcode frame, but the message follows the gap itself.
+    expect(screen.getByRole('status')).toHaveTextContent('Ready for the next barcode.');
+  });
+
+  it('does not report a second package that is shown with no empty gap', async () => {
+    const onCode = vi.fn();
+    render(<CameraReader onCode={onCode} load={makeLoad()} />);
+    await run(FRAME);
+    scene.value = CODE;
+    await run(FRAME * 6);
+    scene.value = OTHER;
+    await run(FRAME * 6);
+    scene.value = CODE;
+    await run(FRAME * 6);
+    expect(onCode.mock.calls.map(([code]) => code)).toEqual([CODE, OTHER]);
+  });
+
+  it('buzzes briefly when a code is read, where the device can', async () => {
+    const vibrate = vi.fn();
+    Object.defineProperty(navigator, 'vibrate', { configurable: true, value: vibrate });
+    render(<CameraReader onCode={vi.fn()} load={makeLoad()} />);
+    await run(FRAME);
+    scene.value = CODE;
+    await run(FRAME * 10);
+    expect(vibrate).toHaveBeenCalledWith(80);
+  });
+
+  it('reports nothing while paused, and keeps a reported code blocked after resuming', async () => {
+    const onCode = vi.fn();
+    const load = makeLoad();
+    const { rerender } = render(<CameraReader onCode={onCode} load={load} />);
+    await run(FRAME);
+    scene.value = CODE;
+    await run(FRAME * 10);
+    expect(onCode).toHaveBeenCalledTimes(1);
+
+    rerender(<CameraReader onCode={onCode} load={load} paused />);
+    // A long pause must not count as an empty gap: the package may never have left the view.
+    await run(5000);
+    rerender(<CameraReader onCode={onCode} load={load} />);
+    await run(FRAME * 10);
+    expect(onCode).toHaveBeenCalledTimes(1);
+
+    // Only a real gap with nothing in view lets the same code count again.
+    scene.value = null;
+    await run(2000);
+    scene.value = CODE;
+    await run(FRAME * 10);
+    expect(onCode).toHaveBeenCalledTimes(2);
+  });
+
+  it('reports nothing for a code that shows only while paused', async () => {
+    const onCode = vi.fn();
+    const load = makeLoad();
+    render(<CameraReader onCode={onCode} load={load} paused />);
+    await run(FRAME);
+    scene.value = CODE;
+    await run(FRAME * 10);
+    expect(onCode).not.toHaveBeenCalled();
+  });
+
+  it('shows the cannot-be-used line when the camera is refused', async () => {
+    getUserMedia.mockRejectedValue(new DOMException('No', 'NotAllowedError'));
+    render(<CameraReader onCode={vi.fn()} load={makeLoad()} />);
+    await run(FRAME);
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'The camera cannot be used here. You can type the barcode below.',
+    );
+    expect(screen.queryByRole('button', { name: 'Start camera' })).not.toBeInTheDocument();
+  });
+
+  it('shows the same line when the device has no camera API at all', async () => {
+    Reflect.deleteProperty(navigator, 'mediaDevices');
+    render(<CameraReader onCode={vi.fn()} load={makeLoad()} />);
+    await run(FRAME);
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'The camera cannot be used here. You can type the barcode below.',
+    );
+  });
+
+  it('shows the same line, and stops the camera, when the reader cannot load', async () => {
+    const load = vi.fn(() => Promise.reject(new Error('offline')));
+    render(<CameraReader onCode={vi.fn()} load={load} />);
+    await run(FRAME);
+    expect(screen.getByRole('status')).toHaveTextContent('The camera cannot be used here.');
+    expect(tracks[0]?.stop).toHaveBeenCalled();
+  });
+
+  it('stops the camera after 60 seconds with nothing accepted, and starts it again on request', async () => {
+    render(<CameraReader onCode={vi.fn()} load={makeLoad()} />);
+    await run(FRAME);
+    expect(tracks).toHaveLength(1);
+
+    await run(60_000);
+    expect(tracks[0]?.stop).toHaveBeenCalled();
+    expect(screen.getByRole('status')).toHaveTextContent('The camera stopped to save battery.');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start camera' }));
+    await run(FRAME);
+    expect(getUserMedia).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('status')).toHaveTextContent('Ready for the next barcode.');
+    expect(screen.queryByRole('button', { name: 'Start camera' })).not.toBeInTheDocument();
+  });
+
+  it('does not stop for idleness while codes keep being accepted', async () => {
+    const onCode = vi.fn();
+    render(<CameraReader onCode={onCode} load={makeLoad()} />);
+    await run(FRAME);
+    for (let i = 0; i < 4; i += 1) {
+      scene.value = null;
+      await run(2000);
+      scene.value = i % 2 === 0 ? CODE : OTHER;
+      await run(20_000);
+    }
+    // 80 s have passed but a code was read within every 22 s.
+    expect(tracks[0]?.stop).not.toHaveBeenCalled();
+  });
+
+  it('does not count paused time towards the idle stop', async () => {
+    const load = makeLoad();
+    const { rerender } = render(<CameraReader onCode={vi.fn()} load={load} paused />);
+    await run(90_000);
+    expect(tracks[0]?.stop).not.toHaveBeenCalled();
+    rerender(<CameraReader onCode={vi.fn()} load={load} />);
+    await run(30_000);
+    expect(tracks[0]?.stop).not.toHaveBeenCalled();
+  });
+
+  it('stops every track when it is unmounted', async () => {
+    const { unmount } = render(<CameraReader onCode={vi.fn()} load={makeLoad()} />);
+    await run(FRAME);
+    unmount();
+    expect(tracks[0]?.stop).toHaveBeenCalled();
+  });
+
+  it('stops a camera that arrives after it was unmounted', async () => {
+    let grant: (stream: ReturnType<typeof makeStream>) => void = () => {};
+    getUserMedia.mockReturnValue(new Promise((resolve) => (grant = resolve)));
+    const { unmount } = render(<CameraReader onCode={vi.fn()} load={makeLoad()} />);
+    unmount();
+    await act(async () => grant(makeStream()));
+    expect(tracks[0]?.stop).toHaveBeenCalled();
+  });
+
+  it('stops every track when the page is hidden, and opens the camera again when it is shown', async () => {
+    render(<CameraReader onCode={vi.fn()} load={makeLoad()} />);
+    await run(FRAME);
+
+    setVisibility('hidden');
+    expect(tracks[0]?.stop).toHaveBeenCalled();
+
+    setVisibility('visible');
+    await run(FRAME);
+    expect(getUserMedia).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('status')).toHaveTextContent('Ready for the next barcode.');
+  });
+
+  it('keeps a reported code blocked across a hidden page', async () => {
+    const onCode = vi.fn();
+    render(<CameraReader onCode={onCode} load={makeLoad()} />);
+    await run(FRAME);
+    scene.value = CODE;
+    await run(FRAME * 10);
+    expect(onCode).toHaveBeenCalledTimes(1);
+
+    setVisibility('hidden');
+    await run(5000);
+    setVisibility('visible');
+    await run(FRAME * 10);
+    expect(onCode).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers the light only when the camera reports a torch', async () => {
+    render(<CameraReader onCode={vi.fn()} load={makeLoad()} />);
+    await run(FRAME);
+    expect(screen.queryByRole('button', { name: 'Light' })).not.toBeInTheDocument();
+  });
+
+  it('turns the light on and off', async () => {
+    capabilities = { torch: true };
+    render(<CameraReader onCode={vi.fn()} load={makeLoad()} />);
+    await run(FRAME);
+
+    const light = screen.getByRole('button', { name: 'Light' });
+    expect(light).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(light);
+    await run(0);
+    expect(tracks[0]?.applyConstraints).toHaveBeenLastCalledWith({ advanced: [{ torch: true }] });
+    expect(light).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(light);
+    await run(0);
+    expect(tracks[0]?.applyConstraints).toHaveBeenLastCalledWith({ advanced: [{ torch: false }] });
+  });
+});

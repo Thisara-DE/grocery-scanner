@@ -5,7 +5,7 @@
 /** The same value must be read in this many frames in a row, so one stray misread never counts. */
 const NEEDED_IN_A_ROW = 3;
 /** Nothing in view for this long (ms) means the package is gone, so the same code may count again. */
-const GONE_MS = 1500;
+export const GONE_MS = 1500;
 
 export interface AcceptState {
   /** The value being counted; empty before the first read. */
