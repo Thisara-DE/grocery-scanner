@@ -18,6 +18,8 @@ import { MemoryBogoStore } from './bogo-store';
 import { notAttemptedLookup } from './lookup';
 import { PantryService } from './service';
 import { MemoryStore } from './store';
+import { WishlistService } from './wishlist-service';
+import { MemoryWishlistStore } from './wishlist-store';
 
 const HOUSEHOLD = 'household@example.com';
 const MB = 1024 * 1024;
@@ -81,6 +83,12 @@ async function startApp(options: Options = {}) {
     () => undefined,
   );
   await service.init();
+  const wishlist = new WishlistService(
+    new MemoryWishlistStore(),
+    () => new Date(NOW),
+    () => 'wsh_1',
+  );
+  await wishlist.init();
   const reader = new FakeReader();
   let ids = 0;
   const readings =
@@ -99,6 +107,7 @@ async function startApp(options: Options = {}) {
     authenticator: options.authenticator ?? devAuthenticator(HOUSEHOLD),
     allowlist: [HOUSEHOLD],
     bogo: { service, readings },
+    wishlist: { service: wishlist, checking: 'off' },
     logger: options.logger,
   });
   apps.push(app);

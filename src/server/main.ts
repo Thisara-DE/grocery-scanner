@@ -6,12 +6,13 @@ import { existsSync, readFileSync } from 'node:fs';
 import Anthropic from '@anthropic-ai/sdk';
 import { buildApp } from './app';
 import { devAllowedHostnames, devAuthenticator, signedOutAuthenticator } from './auth';
-import { cannedPageReader, cannedStockMatcher } from './bogo-canned';
+import { cannedPageReader, cannedStockMatcher, cannedWishChecker } from './bogo-canned';
 import { BogoMatcher } from './bogo-matcher';
 import { BogoReadings } from './bogo-readings';
 import { BogoService } from './bogo-service';
 import { BogoFileStore } from './bogo-store';
 import { createClaudePageReader, createClaudeStockMatcher } from './claude-bogo';
+import { createClaudeWishChecker } from './claude-wishlist';
 import { createClaudeClassifier } from './claude-classifier';
 import { bogoStartLine, ConfigError, loadConfig, sortingStartLine, type Config } from './config';
 import { FileStore } from './file-store';
@@ -24,6 +25,9 @@ import { parseRelease } from './release';
 import { PantryService } from './service';
 import { StoreCorruptError } from './store';
 import { checkVolumeIsMounted } from './volume';
+import { WishlistChecker } from './wishlist-checker';
+import { WishlistService } from './wishlist-service';
+import { WishlistFileStore } from './wishlist-store';
 
 /** Prints what went wrong in plain words and stops, with a non-zero code so scripts notice. */
 function stopWith(message: string): never {
@@ -170,6 +174,42 @@ async function main(): Promise<void> {
     }).start();
   }
 
+  // The wishlist has its own file too. init never rejects: a file that cannot be read leaves the
+  // wishlist unavailable (the tab says so and the file is untouched), it does not stop the app. It
+  // must finish before the server listens and before the checker starts, because until then the
+  // service refuses every change.
+  const wishlistService = new WishlistService(
+    new WishlistFileStore(config.wishlistFile, console.log),
+    () => new Date(),
+    () => `wsh_${randomUUID().replaceAll('-', '')}`,
+    console.log,
+  );
+  await wishlistService.init();
+
+  // Checking the ad against the wishlist is a helper like the stock matcher, and starts under the same
+  // condition, with the same client settings and model.
+  if (config.bogoReading) {
+    new WishlistChecker({
+      wishlist: wishlistService,
+      bogo: bogoService,
+      pantry: service,
+      checker:
+        config.bogoReader === 'canned'
+          ? cannedWishChecker()
+          : createClaudeWishChecker({
+              // Its own client: the check call sets its own time limit, and no retries.
+              client: new Anthropic({
+                apiKey: config.anthropicApiKey,
+                timeout: 60_000,
+                maxRetries: 0,
+              }),
+              model: config.bogoModel,
+            }),
+      now: Date.now,
+      log: console.log,
+    }).start();
+  }
+
   // The built web app is optional: during `npm run dev` Vite serves it, so the server is API-only.
   const serveWeb = existsSync(config.webRoot);
   if (!serveWeb) {
@@ -190,6 +230,7 @@ async function main(): Promise<void> {
           }),
     ),
     bogo: { service: bogoService, readings: bogoReadings },
+    wishlist: { service: wishlistService, checking: config.bogoReading ? 'on' : 'off' },
     allowlist: config.allowlist,
     ...signInSettings(config),
     demo: config.demo,

@@ -15,6 +15,8 @@ import { JournalChangedError } from './file-store';
 import { notAttemptedLookup, type LookupResult, type ProductLookup } from './lookup';
 import { PantryService, type PantrySnapshot } from './service';
 import { MemoryStore } from './store';
+import { WishlistService } from './wishlist-service';
+import { MemoryWishlistStore } from './wishlist-store';
 
 const ALLOWED = 'household@example.com';
 const SCAN = '=HYPERLINK("http://x","y")<script>\x1d';
@@ -29,6 +31,17 @@ const apps: FastifyInstance[] = [];
 afterEach(async () => {
   await Promise.all(apps.splice(0).map((app) => app.close()));
 });
+
+/** The wishlist is not what these tests are about either: an empty list, checking off. */
+async function wishlistService(): Promise<WishlistService> {
+  const service = new WishlistService(
+    new MemoryWishlistStore(),
+    () => new Date(NOW),
+    () => 'wsh_1',
+  );
+  await service.init();
+  return service;
+}
 
 /** The BOGO tab is not what these tests are about: an empty ad, with uploads off. */
 async function bogoService(): Promise<BogoService> {
@@ -56,6 +69,7 @@ async function startApp(options: Options = {}) {
     service,
     lookup: options.lookup ?? notAttemptedLookup(),
     bogo: { service: await bogoService(), readings: null },
+    wishlist: { service: await wishlistService(), checking: 'off' },
     authenticator: options.authenticator ?? devAuthenticator(ALLOWED),
     allowlist: options.allowlist ?? [ALLOWED],
     logger: options.logger,
