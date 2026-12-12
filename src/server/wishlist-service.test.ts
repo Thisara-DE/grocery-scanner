@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { EMPTY_WISHLIST, WishRuleError, type Wishlist } from '../domain/wishlist';
 import { WishlistUnavailableError, WishlistService } from './wishlist-service';
 import { MemoryWishlistStore, WishlistUnreadableError, type WishlistStore } from './wishlist-store';
@@ -22,6 +22,9 @@ function setup(store: WishlistStore = new MemoryWishlistStore()) {
 class ScriptedStore implements WishlistStore {
   saved: Wishlist[] = [];
   failNext = false;
+  /** When set, the next save waits until `release` is called. */
+  holdNext = false;
+  release: (() => void) | null = null;
   loadError: Error | null = null;
   loaded: { list: Wishlist; startedAgain: boolean } = {
     list: EMPTY_WISHLIST,
@@ -32,13 +35,16 @@ class ScriptedStore implements WishlistStore {
     return this.loadError ? Promise.reject(this.loadError) : Promise.resolve(this.loaded);
   }
 
-  save(list: Wishlist): Promise<void> {
+  async save(list: Wishlist): Promise<void> {
+    if (this.holdNext) {
+      this.holdNext = false;
+      await new Promise<void>((resolve) => (this.release = resolve));
+    }
     if (this.failNext) {
       this.failNext = false;
-      return Promise.reject(new Error('disk full'));
+      throw new Error('disk full');
     }
     this.saved.push(structuredClone(list));
-    return Promise.resolve();
   }
 }
 
@@ -197,6 +203,28 @@ describe('a set-aside file', () => {
     expect(list.startedAgainAt).toBe('');
     expect(store.saved.at(-1)?.startedAgainAt).toBe('');
     expect(service.snapshot().list.startedAgainAt).toBe('');
+  });
+
+  it('an add made while the notice is being saved keeps both the wish and the notice', async () => {
+    const store = new ScriptedStore();
+    store.loaded = { list: EMPTY_WISHLIST, startedAgain: true };
+    store.holdNext = true;
+    const { service } = setup(store);
+
+    const initializing = service.init();
+    await vi.waitFor(() => expect(store.release).not.toBeNull());
+    const adding = service.add('Hummus');
+    store.release?.();
+    await initializing;
+    await adding;
+
+    const expected = {
+      wishes: [{ id: 'wsh_1', text: 'Hummus', addedAt: NOW, answer: null }],
+      startedAgainAt: NOW,
+      gaveUpAdId: '',
+    };
+    expect(service.snapshot()).toEqual({ available: true, list: expected });
+    expect(store.saved.at(-1)).toEqual(expected);
   });
 
   it('keeps the notice in memory if that first save fails, and never rejects', async () => {

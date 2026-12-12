@@ -73,17 +73,21 @@ export class WishlistService {
     this.available = true;
     if (!loaded.startedAgain) return;
 
-    // The damaged file was set aside. Save the notice now so it survives a restart.
-    const next: Wishlist = { ...this.list, startedAgainAt: this.now() };
-    try {
-      await this.store.save(next);
-    } catch (error) {
-      // Not saved, but the notice still shows until the next change saves it.
-      this.log(
-        `The wishlist notice could not be saved (${errorCode(error) ?? (error instanceof Error ? error.name : 'unknown')}).`,
-      );
-    }
-    this.list = next;
+    // The damaged file was set aside. Save the notice now so it survives a restart. It goes through
+    // the queue like any change: a change made meanwhile waits, then builds on a list that already
+    // has the notice, so neither can drop the other.
+    await this.enqueue(async () => {
+      const next: Wishlist = { ...this.list, startedAgainAt: this.now() };
+      try {
+        await this.saveAndKeep(next);
+      } catch (error) {
+        // Not saved, but the notice still shows until the next change saves it.
+        this.log(
+          `The wishlist notice could not be saved (${errorCode(error) ?? (error instanceof Error ? error.name : 'unknown')}).`,
+        );
+        this.list = next;
+      }
+    });
   }
 
   /** The list as a copy: changing it changes nothing. It is the empty list when unavailable. */
