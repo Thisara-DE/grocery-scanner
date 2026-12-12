@@ -62,10 +62,14 @@ async function fromLibrary(): Promise<Detector> {
     import('barcode-detector/ponyfill'),
     import('zxing-wasm/reader/zxing_reader.wasm?url'),
   ]);
-  prepareZXingModule({
+  // The library would otherwise fetch the .wasm on the first frame, where a failure (offline, a
+  // bad connection) could only be seen as a camera that never reads anything. Waiting for it here
+  // makes the failure reject loadDetector, which the reader shows as "cannot be used here".
+  await prepareZXingModule({
     overrides: {
       locateFile: (path, prefix) => (path.endsWith('.wasm') ? wasmUrl : prefix + path),
     },
+    fireImmediately: true,
   });
   return wrap('camera_library', new BarcodeDetector({ formats: FORMATS }));
 }

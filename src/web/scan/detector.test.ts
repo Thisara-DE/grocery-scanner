@@ -1,6 +1,16 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { asPrinted, loadDetector } from './detector';
 
+// The real library would try to fetch its .wasm, which jsdom cannot do. Only what the library does
+// with the app's settings is under test here, so its module is replaced by one that records them.
+const { prepareZXingModule } = vi.hoisted(() => ({
+  prepareZXingModule: vi.fn((): Promise<unknown> => Promise.resolve({})),
+}));
+vi.mock('barcode-detector/ponyfill', () => ({
+  BarcodeDetector: class {},
+  prepareZXingModule,
+}));
+
 describe('asPrinted', () => {
   it('turns the library 13-digit form of a UPC-A back into the 12 digits on the package', () => {
     expect(asPrinted('0036000291452', 'ean_13')).toBe('036000291452');
@@ -61,5 +71,19 @@ describe('loadDetector', () => {
 
     stubBuiltIn(ALL_FOUR, []);
     expect(await (await loadDetector()).detect(video)).toBeNull();
+  });
+});
+
+describe('loadDetector, the library module', () => {
+  it('asks for the app own .wasm, and waits for it', async () => {
+    await loadDetector({ forceLibrary: true });
+    expect(prepareZXingModule).toHaveBeenCalledWith(
+      expect.objectContaining({ fireImmediately: true, overrides: expect.any(Object) }),
+    );
+  });
+
+  it('fails when the .wasm cannot be loaded, so the camera can say it is unusable', async () => {
+    prepareZXingModule.mockRejectedValueOnce(new Error('could not fetch the wasm'));
+    await expect(loadDetector({ forceLibrary: true })).rejects.toThrow('could not fetch the wasm');
   });
 });

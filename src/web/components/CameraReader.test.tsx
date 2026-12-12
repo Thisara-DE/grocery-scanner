@@ -193,6 +193,38 @@ describe('CameraReader', () => {
     expect(tracks[0]?.stop).toHaveBeenCalled();
   });
 
+  it('shows the cannot-be-used line when the reader fails on every frame', async () => {
+    const load = vi.fn(() =>
+      Promise.resolve<Detector>({
+        profile: 'camera_library',
+        detect: () => Promise.reject(new Error('wasm missing')),
+      }),
+    );
+    render(<CameraReader onCode={vi.fn()} load={load} />);
+    await run(FRAME * 100);
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'The camera cannot be used here. You can type the barcode below.',
+    );
+    expect(tracks[0]?.stop).toHaveBeenCalled();
+  });
+
+  it('treats a few failed frames among good ones as empty frames', async () => {
+    const onCode = vi.fn();
+    let frame = 0;
+    const load = vi.fn(() =>
+      Promise.resolve<Detector>({
+        profile: 'camera_builtin',
+        // Every other frame fails, for far longer than the limit on failures in a row.
+        detect: () =>
+          frame++ % 2 === 0 ? Promise.reject(new Error('no picture')) : Promise.resolve(CODE),
+      }),
+    );
+    render(<CameraReader onCode={onCode} load={load} />);
+    await run(FRAME * 200);
+    expect(screen.getByRole('status')).not.toHaveTextContent('cannot be used');
+    expect(onCode).toHaveBeenCalledWith(CODE, 'camera_builtin');
+  });
+
   it('stops the camera after 60 seconds with nothing accepted, and starts it again on request', async () => {
     render(<CameraReader onCode={vi.fn()} load={makeLoad()} />);
     await run(FRAME);

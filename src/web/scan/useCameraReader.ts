@@ -10,6 +10,13 @@ import { loadDetector, type Detector } from './detector';
 /** A camera left on drains the battery, so it stops when nothing was read for this long (ms). */
 export const IDLE_STOP_MS = 60_000;
 
+/**
+ * One frame the reader cannot handle is normal (the video has no picture yet, say) and counts as an
+ * empty frame. This many in a row (about a second) means the reader itself is broken, and the
+ * camera would only look like it works while never reading anything.
+ */
+export const MAX_FAILED_FRAMES = 30;
+
 const REQUEST: MediaStreamConstraints = {
   audio: false,
   video: {
@@ -112,6 +119,7 @@ export function useCameraReader({ onCode, paused, load, forceLibrary }: CameraRe
     };
 
     const watch = (detector: Detector, video: HTMLVideoElement, isStale: () => boolean) => {
+      let failedFrames = 0;
       const tick = async () => {
         if (!pausedRef.current) {
           if (performance.now() - activityAtRef.current >= IDLE_STOP_MS)
@@ -120,11 +128,13 @@ export function useCameraReader({ onCode, paused, load, forceLibrary }: CameraRe
           let value: string | null = null;
           try {
             value = await detector.detect(video);
+            failedFrames = 0;
           } catch {
-            // A frame the reader cannot handle (the video has no picture yet, say) is an empty
-            // frame. The next one may be fine.
+            // Counted as an empty frame; the next one may be fine. See MAX_FAILED_FRAMES.
+            failedFrames += 1;
           }
           if (isStale()) return;
+          if (failedFrames >= MAX_FAILED_FRAMES) return fail('unavailable');
 
           // A pause that began while this frame was being read also discards it.
           if (!pausedRef.current) {
