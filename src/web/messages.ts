@@ -4,9 +4,9 @@
 
 import type { RuleCode } from '../domain/apply';
 
-// The `code` values the API itself sends (src/server/app.ts and src/server/bogo-routes.ts), plus
-// the ones this browser code raises when there is no usable answer (src/web/api.ts) or a chosen
-// file cannot be used (the weekly ad upload).
+// The `code` values the API itself sends (src/server/app.ts, src/server/bogo-routes.ts and
+// src/server/wishlist-routes.ts), plus the ones this browser code raises when there is no usable
+// answer (src/web/api.ts) or a chosen file cannot be used (the weekly ad upload).
 type ApiCode =
   | 'invalid_request'
   | 'request_too_large'
@@ -32,7 +32,13 @@ type ApiCode =
   | 'ad_replaced'
   | 'unknown_item'
   | 'unsupported_file'
-  | 'unreadable_file';
+  | 'unreadable_file'
+  | 'invalid_wish'
+  | 'duplicate_wish'
+  | 'wishlist_full'
+  | 'unknown_wish'
+  | 'wishlist_unavailable'
+  | 'wishlist_store_unavailable';
 
 // `Record<..., string>` makes the compiler list any code that has no sentence yet, so a new
 // RuleCode in the domain cannot be forgotten here.
@@ -70,6 +76,16 @@ const MESSAGES: Record<ApiCode | RuleCode, string> = {
   unknown_item: 'That item is no longer on the ad.',
   unsupported_file: 'That file is not a PDF or a picture. Choose a PDF or photos of the ad.',
   unreadable_file: 'That file could not be opened. Choose another one.',
+
+  // The wishlist routes' own sentences, word for word. wishlist_store_unavailable is its own code
+  // because the pantry's store_unavailable says the pantry could not be saved.
+  invalid_wish: 'A wishlist item needs 2 to 80 characters',
+  duplicate_wish: 'That is already on the wishlist',
+  wishlist_full: 'The wishlist is full (100 items). Remove one first',
+  unknown_wish: 'That item is not on the wishlist',
+  wishlist_unavailable: 'The wishlist could not be loaded',
+  wishlist_store_unavailable:
+    'The wishlist could not be saved. Nothing was changed; try again in a moment',
 
   unknown_product: 'That product is not in the pantry.',
   unknown_stock: 'That stock entry is no longer in the pantry. Reload the page and try again.',

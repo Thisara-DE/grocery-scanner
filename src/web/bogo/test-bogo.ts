@@ -10,7 +10,9 @@ import {
   type FoundItem,
   type ItemMatch,
 } from '../../domain/bogo';
+import type { Wish } from '../../domain/wishlist';
 import type { BogoState } from '../../server/bogo-routes';
+import type { WishlistState } from '../../server/wishlist-routes';
 
 const SAVED_AT = '2026-12-08T08:00:00.000Z';
 
@@ -54,4 +56,30 @@ export function matched(ad: BogoAd, matches: ItemMatch[]): BogoAd {
 
 export function bogoState(ad: BogoAd | null, uploads: BogoState['uploads'] = 'on'): BogoState {
   return { uploads, ad };
+}
+
+/**
+ * A loaded wishlist of the given wishes (wsh_1, wsh_2, ... in order), none checked yet. A plain
+ * string is the wish's text; pass a partial wish to set its id, time or answer. Checking is on.
+ */
+export function wishlistState(
+  wishes: ReadonlyArray<string | Partial<Wish>>,
+  overrides: Partial<WishlistState> = {},
+): WishlistState {
+  return {
+    available: true,
+    checking: 'on',
+    wishlist: {
+      wishes: wishes.map((entry, index) => ({
+        id: `wsh_${index + 1}`,
+        text: 'Wish',
+        addedAt: '2026-12-08T08:00:00.000Z',
+        answer: null,
+        ...(typeof entry === 'string' ? { text: entry } : entry),
+      })),
+      startedAgainAt: '',
+      gaveUpAdId: '',
+    },
+    ...overrides,
+  };
 }
