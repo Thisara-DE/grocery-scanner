@@ -12,6 +12,7 @@ import {
   clearCategoryCommand,
   deepFreeze,
   mov,
+  noteScanCommand,
   prd,
   recountCommand,
   run,
@@ -501,6 +502,128 @@ describe('use', () => {
 
   it('rejects an unknown stock row', () => {
     expectRuleError(run(addCommand(1)), consumeCommand(2, 'stk_missing', 1), 'unknown_stock');
+  });
+});
+
+describe('use with a scan', () => {
+  const scan = { raw: CHICKPEAS_BARCODE, profile: 'camera_builtin' };
+
+  it('writes the movement and one scan row', () => {
+    const state = run(addCommand(1), consumeCommand(2, stk(1), 1, 'used', { scan }));
+
+    expect(state.stock[0]?.package_count).toBe(1);
+    expect(state.movements).toHaveLength(2);
+    expect(state.scans).toEqual([
+      {
+        scan_id: `scn_${uuid(2)}_1`,
+        operation_id: uuid(2),
+        stock_id: stk(1),
+        captured_at: NOW,
+        raw_received_text: CHICKPEAS_BARCODE,
+        detected_syntax: expect.any(String) as string,
+        parsed_ai_json: expect.any(String) as string,
+        parse_status: expect.any(String) as string,
+        device_profile: 'camera_builtin',
+      },
+    ]);
+  });
+
+  it('keeps the scan text exactly as sent', () => {
+    const raw = `${CHICKPEAS_BARCODE}\r`;
+    const state = run(
+      addCommand(1),
+      consumeCommand(2, stk(1), 1, 'used', { scan: { raw, profile: 'keyboard' } }),
+    );
+
+    expect(state.scans[0]?.raw_received_text).toBe(raw);
+    expect(state.scans[0]?.device_profile).toBe('keyboard');
+  });
+
+  it('writes no scan row without a scan', () => {
+    const state = run(addCommand(1), consumeCommand(2, stk(1), 1));
+
+    expect(state.scans).toEqual([]);
+  });
+
+  it('writes no scan row when the use is refused', () => {
+    expectRuleError(
+      run(addCommand(1)),
+      consumeCommand(2, stk(1), 3, 'used', { scan }),
+      'insufficient_stock',
+    );
+  });
+
+  it('puts the package back when undone and keeps the scan row', () => {
+    const state = run(
+      addCommand(1),
+      consumeCommand(2, stk(1), 1, 'used', { scan }),
+      undoCommand(3, 2),
+    );
+
+    expect(state.stock[0]?.package_count).toBe(2);
+    expect(state.scans).toHaveLength(1);
+    expect(state.scans[0]?.operation_id).toBe(uuid(2));
+  });
+});
+
+describe('add with scanProfile', () => {
+  it('labels every scan row with the profile', () => {
+    const state = run(
+      addCommand(1, {
+        scans: [CHICKPEAS_BARCODE, '0100036000291452'],
+        scanProfile: 'camera_library',
+      }),
+    );
+
+    expect(state.scans.map((row) => row.device_profile)).toEqual([
+      'camera_library',
+      'camera_library',
+    ]);
+  });
+
+  it('leaves device_profile empty without it', () => {
+    const state = run(addCommand(1, { scans: [CHICKPEAS_BARCODE] }));
+
+    expect(state.scans[0]?.device_profile).toBe('');
+  });
+});
+
+describe('note_scan', () => {
+  it('writes one scan row with no stock and no movement, and changes no stock', () => {
+    const before = run(addCommand(1));
+    const state = applyCommand(before, noteScanCommand(2, '028000033170', 'camera_library'), NOW);
+
+    expect(state.scans).toEqual([
+      {
+        scan_id: `scn_${uuid(2)}_1`,
+        operation_id: uuid(2),
+        stock_id: '',
+        captured_at: NOW,
+        raw_received_text: '028000033170',
+        detected_syntax: expect.any(String) as string,
+        parsed_ai_json: expect.any(String) as string,
+        parse_status: expect.any(String) as string,
+        device_profile: 'camera_library',
+      },
+    ]);
+    expect(state.movements).toEqual(before.movements);
+    expect(state.stock).toEqual(before.stock);
+    expect(state.products).toEqual(before.products);
+    expect(state.operations.map((operation) => operation.action)).toEqual(['add', 'note_scan']);
+  });
+
+  it('cannot be undone', () => {
+    expectRuleError(
+      run(addCommand(1), noteScanCommand(2, '028000033170')),
+      undoCommand(3, 2),
+      'not_undoable',
+    );
+  });
+
+  it('replays from the journal', () => {
+    const state = run(noteScanCommand(1, '028000033170'));
+
+    expect(replay(state.operations)).toEqual(state);
   });
 });
 

@@ -2,6 +2,7 @@
 // Everything here is pure: no clock, no randomness, no input is ever changed.
 
 import { readBarcode, type BarcodeReading } from './barcode';
+import type { ScanProfile } from './commands';
 import type { ScanRecord, StockRecord } from './records';
 
 export type RuleCode =
@@ -36,12 +37,16 @@ export function readScan(raw: string, occurredAt: string): BarcodeReading {
   return readBarcode(raw, year === undefined ? undefined : { referenceYear: year });
 }
 
-/** One Scans row per scan, numbered from 1 in input order, with the text kept exactly as received. */
+/**
+ * One Scans row per scan, numbered from 1 in input order, with the text kept exactly as received.
+ * `profile` says how the scans were read; '' (the default) means it was not recorded.
+ */
 export function buildScanRows(
   scans: readonly string[],
   operationId: string,
   stockId: string,
   occurredAt: string,
+  profile: ScanProfile | '' = '',
 ): ScanRecord[] {
   return scans.map((raw, index) => {
     const reading = readScan(raw, occurredAt);
@@ -59,7 +64,7 @@ export function buildScanRows(
         dates: reading.dates,
       }),
       parse_status: reading.parse_status,
-      device_profile: '',
+      device_profile: profile,
     };
   });
 }

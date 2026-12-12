@@ -44,6 +44,12 @@ function scannedText(label: string, maxLength: number) {
     .refine((text) => text.trim().length > 0, `${label} is required`);
 }
 
+// How a scan was read, kept with the scan so a later look can tell a camera read from typed text.
+export const SCAN_PROFILES = ['camera_builtin', 'camera_library', 'keyboard'] as const;
+export type ScanProfile = (typeof SCAN_PROFILES)[number];
+
+const scanProfileSchema = z.enum(SCAN_PROFILES, { error: 'Unknown scan source' });
+
 function wholeNumber(label: string, min: number, max: number) {
   const message = `${label} must be a whole number from ${min} to ${max}`;
   return z.number({ error: message }).int(message).min(min, message).max(max, message);
@@ -187,6 +193,8 @@ export const AddCommandSchema = z
     scans: z
       .array(scannedText('Scan', MAX_SCAN_LENGTH), { error: 'Scans must be a list' })
       .max(4, 'Add at most 4 scans'),
+    // How the scans were read; applies to every scan of this add. Optional so old journals replay.
+    scanProfile: scanProfileSchema.optional(),
   })
   // A serial number names one single item, so there cannot be several of it.
   .superRefine((command, context) => {
@@ -208,6 +216,13 @@ export const UseCommandSchema = z.strictObject({
   reason: z.enum(['used', 'discarded', 'donated'], {
     error: 'Choose whether it was used, discarded or donated',
   }),
+  // The barcode that led to this use, when one was scanned. Optional so old journals replay.
+  scan: z
+    .strictObject({
+      raw: scannedText('Scan', MAX_SCAN_LENGTH),
+      profile: scanProfileSchema,
+    })
+    .optional(),
 });
 
 export const RecountCommandSchema = z.strictObject({
@@ -228,6 +243,15 @@ export const AttachScanCommandSchema = z.strictObject({
   operationId: operationIdSchema,
   stockId: idSchema('Stock id'),
   raw: scannedText('Scan', MAX_SCAN_LENGTH),
+});
+
+// A scan that changed nothing (no product matched, or nothing was left to take). It is still
+// recorded, so the journal shows what the camera read. It belongs to no stock row.
+export const NoteScanCommandSchema = z.strictObject({
+  action: z.literal('note_scan'),
+  operationId: operationIdSchema,
+  raw: scannedText('Scan', MAX_SCAN_LENGTH),
+  profile: scanProfileSchema,
 });
 
 export const UpdateProductCommandSchema = z.strictObject({
@@ -275,6 +299,7 @@ export const CommandSchema = z.discriminatedUnion(
     RecountCommandSchema,
     UndoCommandSchema,
     AttachScanCommandSchema,
+    NoteScanCommandSchema,
     UpdateProductCommandSchema,
     SetCategoryCommandSchema,
     ClearCategoryCommandSchema,
