@@ -48,7 +48,10 @@ export function CameraReader({
         {STATUS_TEXT[status]}
       </p>
       <div className="camera-actions">
-        {status === 'idle_stopped' && (
+        {/* Also after "cannot be used": a swiped-away prompt, a camera another app held for a moment
+            or a reader download that failed are all worth another try, and nothing else would
+            bring the camera back short of reloading the page. */}
+        {(status === 'idle_stopped' || status === 'unavailable') && (
           <button type="button" onClick={start}>
             Start camera
           </button>

@@ -173,7 +173,47 @@ describe('CameraReader', () => {
     expect(screen.getByRole('status')).toHaveTextContent(
       'The camera cannot be used here. You can type the barcode below.',
     );
+    // A refused prompt can be a swiped-away one, so the button stays for a try from scratch.
+    expect(screen.getByRole('button', { name: 'Start camera' })).toBeInTheDocument();
+  });
+
+  it('asks for the camera again when Start camera is pressed after a refusal', async () => {
+    getUserMedia.mockRejectedValueOnce(new DOMException('No', 'NotAllowedError'));
+    render(<CameraReader onCode={vi.fn()} load={makeLoad()} />);
+    await run(FRAME);
+    expect(getUserMedia).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start camera' }));
+    await run(FRAME);
+
+    expect(getUserMedia).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('status')).toHaveTextContent('Ready for the next barcode.');
     expect(screen.queryByRole('button', { name: 'Start camera' })).not.toBeInTheDocument();
+  });
+
+  it('loads the reader again when Start camera is pressed after it failed to load', async () => {
+    const detector: Detector = {
+      profile: 'camera_library',
+      detect: () => Promise.resolve(scene.value),
+    };
+    const load = vi
+      .fn<() => Promise<Detector>>()
+      .mockRejectedValueOnce(new Error('wasm download failed'))
+      .mockResolvedValue(detector);
+    const onCode = vi.fn();
+    render(<CameraReader onCode={onCode} load={load} />);
+    await run(FRAME);
+    expect(screen.getByRole('status')).toHaveTextContent('The camera cannot be used here.');
+    expect(load).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start camera' }));
+    await run(FRAME);
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('status')).toHaveTextContent('Ready for the next barcode.');
+
+    scene.value = CODE;
+    await run(FRAME * 10);
+    expect(onCode).toHaveBeenCalledWith(CODE, 'camera_library');
   });
 
   it('shows the same line when the device has no camera API at all', async () => {
