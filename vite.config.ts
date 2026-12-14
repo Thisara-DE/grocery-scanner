@@ -36,6 +36,22 @@ const OCR_FILES: Record<string, string> = {
   'eng.traineddata.gz': '@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz',
 };
 
+// The library and its core are Apache-2.0, which asks that the licence travel with them, and the
+// worker's own banner points to worker.min.js.LICENSE.txt by that name. These go beside the files
+// above. File name under /ocr/ -> where it is in node_modules.
+const OCR_LICENCE_FILES: Record<string, string> = {
+  'tesseract.js-LICENSE.md': 'tesseract.js/LICENSE.md',
+  'tesseract.js-core-LICENSE': 'tesseract.js-core/LICENSE',
+  'worker.min.js.LICENSE.txt': 'tesseract.js/dist/worker.min.js.LICENSE.txt',
+};
+
+// The language data package ships no licence file, so this says what it is.
+const ENG_DATA_NOTICE = `@tesseract.js-data/eng (eng.traineddata.gz)
+
+The npm package is licensed MIT. The trained data in it comes from the Tesseract project's
+tessdata_best, which is licensed Apache-2.0: https://github.com/tesseract-ocr/tessdata_best
+`;
+
 function textReaderFiles(): Plugin {
   const read = (name: string) =>
     readFileSync(path.join(projectRoot, 'node_modules', OCR_FILES[name]!));
@@ -59,6 +75,15 @@ function textReaderFiles(): Plugin {
       for (const name of Object.keys(OCR_FILES)) {
         this.emitFile({ type: 'asset', fileName: `ocr/${name}`, source: read(name) });
       }
+      for (const [name, from] of Object.entries(OCR_LICENCE_FILES)) {
+        const source = readFileSync(path.join(projectRoot, 'node_modules', from));
+        this.emitFile({ type: 'asset', fileName: `ocr/${name}`, source });
+      }
+      this.emitFile({
+        type: 'asset',
+        fileName: 'ocr/eng-data-NOTICE.txt',
+        source: ENG_DATA_NOTICE,
+      });
     },
   };
 }
@@ -116,16 +141,17 @@ export default defineConfig({
         // The same goes for the barcode library (src/web/scan/detector.ts): its code, the tiny
         // module that holds its .wasm address, and the ~1 MB .wasm. Only a phone whose browser
         // has no barcode reader of its own ever downloads them.
-        // The text reader (src/web/scan/textReader.ts) is the same: its code, and the worker, the
-        // three ~3.9 MB cores and the ~3 MB language data that textReaderFiles copies to /ocr/.
-        // Only a screen that reads label dates ever downloads them.
+        // The text reader is the same: its library is its own chunk (named "tesseract" by
+        // manualChunks below; textReader.ts itself is small and stays in the main chunk), and the
+        // worker, the three ~3.9 MB cores, the ~3 MB language data and the licence notices that
+        // textReaderFiles copies to /ocr/ are not chunks at all. Only a screen that reads label
+        // dates ever downloads them.
         globIgnores: [
           '**/pdfReader-*.js',
           '**/pdf.worker.min-*.mjs',
           '**/ponyfill-*.js',
           '**/zxing_reader-*.js',
           '**/zxing_reader-*.wasm',
-          '**/textReader-*.js',
           '**/tesseract-*.js',
           '**/ocr/**',
         ],
