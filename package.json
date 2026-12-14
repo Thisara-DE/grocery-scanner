@@ -25,6 +25,7 @@
     "@fastify/secure-session": "^8.4.2",
     "@fastify/static": "^11.0.0",
     "@fastify/type-provider-zod": "^1.0.4",
+    "barcode-detector": "^3.2.6",
     "fastify": "^5.12.8",
     "openid-client": "^6.9.1",
     "pdfjs-dist": "^6.5.438",

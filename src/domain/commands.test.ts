@@ -520,6 +520,79 @@ describe('use command', () => {
   });
 });
 
+describe('use command: scan', () => {
+  const validUse = {
+    action: 'use',
+    operationId: OPERATION_ID,
+    stockId: 's-1',
+    quantity: 1,
+    reason: 'used',
+  };
+
+  it('is optional, and a scan keeps its text exactly as received', () => {
+    expect(CommandSchema.safeParse(validUse).success).toBe(true);
+    const scan = { raw: '012345678905\r', profile: 'camera_builtin' };
+    expect(CommandSchema.parse({ ...validUse, scan })).toMatchObject({ scan });
+  });
+
+  it.each(['camera_builtin', 'camera_library', 'keyboard'])('accepts the profile %s', (profile) => {
+    expect(CommandSchema.safeParse({ ...validUse, scan: { raw: '1', profile } }).success).toBe(
+      true,
+    );
+  });
+
+  it('refuses an unknown profile', () => {
+    expect(
+      CommandSchema.safeParse({ ...validUse, scan: { raw: '1', profile: 'telepathy' } }).success,
+    ).toBe(false);
+  });
+
+  it('refuses a scan of only spaces, one that is too long, and an extra key', () => {
+    const profile = 'keyboard';
+    expect(CommandSchema.safeParse({ ...validUse, scan: { raw: '   ', profile } }).success).toBe(
+      false,
+    );
+    expect(
+      CommandSchema.safeParse({ ...validUse, scan: { raw: '1'.repeat(4097), profile } }).success,
+    ).toBe(false);
+    expect(
+      CommandSchema.safeParse({ ...validUse, scan: { raw: '1', profile, extra: 1 } }).success,
+    ).toBe(false);
+  });
+});
+
+describe('add command: scanProfile', () => {
+  it('is optional and must be a known profile', () => {
+    expect(CommandSchema.safeParse(validAdd()).success).toBe(true);
+    expect(CommandSchema.safeParse({ ...validAdd(), scanProfile: 'keyboard' }).success).toBe(true);
+    expect(CommandSchema.safeParse({ ...validAdd(), scanProfile: 'telepathy' }).success).toBe(
+      false,
+    );
+  });
+});
+
+describe('note_scan command', () => {
+  const validNote = {
+    action: 'note_scan',
+    operationId: OPERATION_ID,
+    raw: '012345678905',
+    profile: 'camera_builtin',
+  };
+
+  it('accepts a scan and keeps it exactly as received', () => {
+    expect(CommandSchema.parse({ ...validNote, raw: ' 0123\x1d45 ' })).toMatchObject({
+      raw: ' 0123\x1d45 ',
+    });
+  });
+
+  it('refuses a scan of only spaces, an unknown profile, a missing profile and an extra key', () => {
+    expect(CommandSchema.safeParse({ ...validNote, raw: '  ' }).success).toBe(false);
+    expect(CommandSchema.safeParse({ ...validNote, profile: 'telepathy' }).success).toBe(false);
+    expect(CommandSchema.safeParse({ ...validNote, profile: undefined }).success).toBe(false);
+    expect(CommandSchema.safeParse({ ...validNote, stockId: 's-1' }).success).toBe(false);
+  });
+});
+
 describe('recount command', () => {
   const validRecount = {
     action: 'recount',

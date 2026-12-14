@@ -34,6 +34,16 @@ export default defineConfig({
         description: 'What is in the household pantry',
         display: 'standalone',
         start_url: '/',
+        // Long-pressing the installed icon offers Use up straight away: the phone is already in
+        // hand when a package is finished.
+        shortcuts: [
+          {
+            name: 'Use up',
+            short_name: 'Use up',
+            url: '/use',
+            icons: [{ src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' }],
+          },
+        ],
         // The manifest holds one colour each, so these are the light theme's. Once the page is
         // open, the theme-color tags in index.html take over and follow the device's setting.
         theme_color: '#f6f7f9',
@@ -59,7 +69,16 @@ export default defineConfig({
         // uploads a weekly ad, on a phone or computer with a connection. Leaving it out keeps it
         // from being downloaded with every install and update of the app. Its names are the
         // chunk's (src/web/bogo/pdfReader.ts) and the worker file's, whatever hash follows.
-        globIgnores: ['**/pdfReader-*.js', '**/pdf.worker.min-*.mjs'],
+        // The same goes for the barcode library (src/web/scan/detector.ts): its code, the tiny
+        // module that holds its .wasm address, and the ~1 MB .wasm. Only a phone whose browser
+        // has no barcode reader of its own ever downloads them.
+        globIgnores: [
+          '**/pdfReader-*.js',
+          '**/pdf.worker.min-*.mjs',
+          '**/ponyfill-*.js',
+          '**/zxing_reader-*.js',
+          '**/zxing_reader-*.wasm',
+        ],
       },
     }),
   ],

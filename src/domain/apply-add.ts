@@ -44,7 +44,10 @@ export function applyAdd(state: PantryState, command: AddCommand, occurredAt: st
         reverses_movement_id: '',
       },
     ],
-    scans: [...state.scans, ...buildScanRows(command.scans, operationId, stockId, occurredAt)],
+    scans: [
+      ...state.scans,
+      ...buildScanRows(command.scans, operationId, stockId, occurredAt, command.scanProfile),
+    ],
   };
 }
 

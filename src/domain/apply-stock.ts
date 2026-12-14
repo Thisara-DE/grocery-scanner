@@ -1,4 +1,4 @@
-// The commands that work on stock that is already in the pantry: use, recount, undo, attach_scan.
+// The commands that work on stock that is already in the pantry: use, recount, undo, attach_scan, note_scan.
 
 import { RuleError, buildScanRows, changeStockCount } from './apply-helpers';
 import type { Command } from './commands';
@@ -34,16 +34,32 @@ export function applyUse(
     );
   }
 
-  return withMovement(state, changeStockCount(state.stock, stock.stock_id, -command.quantity), {
-    movement_id: `mov_${command.operationId}`,
-    operation_id: command.operationId,
-    stock_id: stock.stock_id,
-    action: USE_ACTIONS[command.reason],
-    quantity_delta: -command.quantity,
-    occurred_at: occurredAt,
-    reason: command.reason,
-    reverses_movement_id: '',
-  });
+  const next = withMovement(
+    state,
+    changeStockCount(state.stock, stock.stock_id, -command.quantity),
+    {
+      movement_id: `mov_${command.operationId}`,
+      operation_id: command.operationId,
+      stock_id: stock.stock_id,
+      action: USE_ACTIONS[command.reason],
+      quantity_delta: -command.quantity,
+      occurred_at: occurredAt,
+      reason: command.reason,
+      reverses_movement_id: '',
+    },
+  );
+  if (!command.scan) return next;
+
+  // The scan that led to this use is kept with it. Undoing the use leaves the scan row alone:
+  // the barcode was still read.
+  const { raw, profile } = command.scan;
+  return {
+    ...next,
+    scans: [
+      ...next.scans,
+      ...buildScanRows([raw], command.operationId, stock.stock_id, occurredAt, profile),
+    ],
+  };
 }
 
 export function applyRecount(
@@ -158,6 +174,24 @@ export function applyAttachScan(
     scans: [
       ...state.scans,
       ...buildScanRows([command.raw], command.operationId, stock.stock_id, occurredAt),
+    ],
+  };
+}
+
+/**
+ * Records a scan that changed nothing: one Scans row with no stock row and no movement. It is not
+ * in UNDOABLE_ACTIONS, so it cannot be undone (there is nothing to put back).
+ */
+export function applyNoteScan(
+  state: PantryState,
+  command: Extract<Command, { action: 'note_scan' }>,
+  occurredAt: string,
+): PantryState {
+  return {
+    ...state,
+    scans: [
+      ...state.scans,
+      ...buildScanRows([command.raw], command.operationId, '', occurredAt, command.profile),
     ],
   };
 }
