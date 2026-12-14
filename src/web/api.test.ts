@@ -1,16 +1,20 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { consumeCommand, stk } from '../domain/test-helpers';
 import {
+  addWish,
   ApiError,
   changeBogoItem,
+  dismissWishlistNotice,
   finishBogoReading,
   getBogo,
   getHealth,
   getPantry,
   getSession,
+  getWishlist,
   lookupBarcode,
   postOperation,
   removeBogoItem,
+  removeWish,
   sendBogoPage,
   setAccessLostHandler,
   signOut,
@@ -338,5 +342,63 @@ describe('the BOGO calls', () => {
     expect((await rejection(changeBogoItem('itm_1', { adId: 'ad_1', toBuy: true }))).code).toBe(
       'ad_replaced',
     );
+  });
+});
+
+describe('the wishlist calls', () => {
+  const state = { available: true, checking: 'on', wishlist: { wishes: [] } };
+
+  it('getWishlist reads /api/wishlist with the same-origin cookie', async () => {
+    fetchMock.mockResolvedValue(jsonResponse(state));
+
+    await expect(getWishlist()).resolves.toEqual(state);
+
+    const [url, init] = fetchMock.mock.calls[0] ?? [];
+    expect(url).toBe('/api/wishlist');
+    expect(init?.credentials).toBe('same-origin');
+    expect(init?.method ?? 'GET').toBe('GET');
+  });
+
+  it('addWish posts the text as JSON', async () => {
+    fetchMock.mockResolvedValue(jsonResponse(state));
+
+    await expect(addWish('Greek yogurt')).resolves.toEqual(state);
+
+    const [url, init] = fetchMock.mock.calls[0] ?? [];
+    expect(url).toBe('/api/wishlist/wishes');
+    expect(init?.method).toBe('POST');
+    expect(new Headers(init?.headers).get('Content-Type')).toBe('application/json');
+    expect(JSON.parse(String(init?.body))).toEqual({ text: 'Greek yogurt' });
+  });
+
+  it("removeWish posts to the wish's remove address, with the id encoded", async () => {
+    fetchMock.mockResolvedValue(jsonResponse(state));
+
+    await removeWish('wsh 1/2');
+
+    const [url, init] = fetchMock.mock.calls[0] ?? [];
+    expect(url).toBe('/api/wishlist/wishes/wsh%201%2F2/remove');
+    expect(init?.method).toBe('POST');
+  });
+
+  it('dismissWishlistNotice posts to the notice address', async () => {
+    fetchMock.mockResolvedValue(jsonResponse(state));
+
+    await expect(dismissWishlistNotice()).resolves.toEqual(state);
+
+    const [url, init] = fetchMock.mock.calls[0] ?? [];
+    expect(url).toBe('/api/wishlist/notice/dismiss');
+    expect(init?.method).toBe('POST');
+  });
+
+  it('rejects with the code the server sent, for example duplicate_wish', async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse(
+        { error: { code: 'duplicate_wish', message: 'That is already on the wishlist' } },
+        409,
+      ),
+    );
+
+    expect((await rejection(addWish('Greek yogurt'))).code).toBe('duplicate_wish');
   });
 });

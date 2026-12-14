@@ -36,7 +36,11 @@ function StockBlock({ row }: { row: BogoRow }) {
   );
 }
 
-function ItemRow({
+/**
+ * One item of the ad: its name, details, savings, stock and buttons. The wishlist draws the same
+ * row under a wish, without `onRemove`: a deal is taken off the ad in its group, not from there.
+ */
+export function DealRow({
   row,
   busy,
   onToggleToBuy,
@@ -45,7 +49,8 @@ function ItemRow({
   row: BogoRow;
   busy: boolean;
   onToggleToBuy(row: BogoRow): void;
-  onRemove(row: BogoRow): void;
+  /** Draws a Remove button when given. */
+  onRemove?(row: BogoRow): void;
 }) {
   const { item } = row;
   const nameId = useId();
@@ -72,15 +77,17 @@ function ItemRow({
         >
           To buy
         </button>
-        <button
-          type="button"
-          className="secondary"
-          aria-describedby={nameId}
-          disabled={busy}
-          onClick={() => onRemove(row)}
-        >
-          Remove
-        </button>
+        {onRemove && (
+          <button
+            type="button"
+            className="secondary"
+            aria-describedby={nameId}
+            disabled={busy}
+            onClick={() => onRemove(row)}
+          >
+            Remove
+          </button>
+        )}
       </div>
     </li>
   );
@@ -97,7 +104,7 @@ export function BogoGroups({ groups, expanded, pending, onToggleToBuy, onRemove 
           <summary>{`${group.name} (${group.rows.length})`}</summary>
           <ul className="bogo-list">
             {group.rows.map((row) => (
-              <ItemRow
+              <DealRow
                 key={row.item.id}
                 row={row}
                 busy={pending.has(row.item.id)}

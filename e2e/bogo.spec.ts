@@ -10,11 +10,10 @@
 
 import { Buffer } from 'node:buffer';
 import { crc32, deflateSync } from 'node:zlib';
-import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
+import { chooseFiles, expectSummaryOfThreeItems, TWO_PAGE_PDF } from './bogo-helpers';
 import { swipe } from './touch';
 
-const TWO_PAGE_PDF = fileURLToPath(new URL('./fixtures/two-page-ad.pdf', import.meta.url));
 // A real, valid barcode (see pantry.spec.ts), used by no other test.
 const HUMMUS_BARCODE = '9780306406157';
 
@@ -44,22 +43,6 @@ function whitePng(size = 16): Buffer {
     pngChunk('IDAT', deflateSync(rows)),
     pngChunk('IEND', Buffer.alloc(0)),
   ]);
-}
-
-/** Picks files in the (hidden) file input, the way the Upload weekly ad button would. */
-async function chooseFiles(
-  page: Page,
-  files: string | { name: string; mimeType: string; buffer: Buffer }[],
-): Promise<void> {
-  await page.getByLabel('Weekly ad files').setInputFiles(files);
-}
-
-/** The page's summary after a reading: the three items of the canned ad. */
-async function expectSummaryOfThreeItems(page: Page): Promise<void> {
-  // Reading goes through the real PDF drawing or image encoding, so it gets a generous wait.
-  await expect(page.getByRole('heading', { name: 'Found 3 BOGO items' })).toBeVisible({
-    timeout: 30_000,
-  });
 }
 
 /** Adds a product of 2 on the add page, with no date, the way a household would. */

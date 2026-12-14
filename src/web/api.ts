@@ -9,6 +9,7 @@ import type { BogoState } from '../server/bogo-routes';
 import type { ReadingSummary } from '../server/bogo-readings';
 import type { LookupResult } from '../server/lookup';
 import type { ExecuteResult, PantrySnapshot } from '../server/service';
+import type { WishlistState } from '../server/wishlist-routes';
 
 /** What went wrong, as a short machine-readable `code` (see messages.ts) plus the server's text. */
 export class ApiError extends Error {
@@ -205,4 +206,24 @@ export function changeBogoItem(
 
 export function removeBogoItem(itemId: string, adId: string): Promise<BogoState> {
   return postJson<BogoState>(`/api/bogo/items/${encodeURIComponent(itemId)}/remove`, { adId });
+}
+
+// --- The wishlist on the BOGO tab ---------------------------------------------------------------
+
+export function getWishlist(): Promise<WishlistState> {
+  return request<WishlistState>('/api/wishlist');
+}
+
+/** Adds a wish. The server tidies the text and checks it; a refusal rejects with its code. */
+export function addWish(text: string): Promise<WishlistState> {
+  return postJson<WishlistState>('/api/wishlist/wishes', { text });
+}
+
+export function removeWish(wishId: string): Promise<WishlistState> {
+  return postJson<WishlistState>(`/api/wishlist/wishes/${encodeURIComponent(wishId)}/remove`, {});
+}
+
+/** Clears the "started again" notice. */
+export function dismissWishlistNotice(): Promise<WishlistState> {
+  return postJson<WishlistState>('/api/wishlist/notice/dismiss', {});
 }

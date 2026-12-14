@@ -1234,6 +1234,107 @@ fieldset > .choice:has(input:checked) {
   gap: 0.75rem;
 }
 
+/* --- The wishlist on the BOGO tab ---
+   A section above To buy, so on a phone it is the first thing under the upload. A matched wish is
+   a card, like a group, holding its deals as the tab's own rows; the wishes still waiting are one
+   fold-out group of plain rows. */
+
+.bogo-wishlist {
+  margin-bottom: 1rem;
+}
+
+.bogo-wishlist h2 {
+  margin-bottom: 0.5rem;
+}
+
+.bogo-wishlist h3 {
+  margin: 1rem 0 0.5rem;
+  font-size: 1rem;
+  font-weight: 650;
+}
+
+.bogo-wishlist > p {
+  margin: 0 0 0.75rem;
+}
+
+.bogo-wishlist > p.bogo-quiet {
+  margin-bottom: 0.75rem;
+}
+
+/* The label above, then the field and its button on one line. */
+.bogo-add {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  margin-bottom: 0.75rem;
+}
+
+.bogo-add label {
+  font-weight: 600;
+}
+
+.bogo-add-row {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.bogo-add-row input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.bogo-wish-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.bogo-wish-notice p {
+  margin: 0;
+  font-weight: 600;
+}
+
+.bogo-wishes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bogo-wish {
+  margin-bottom: 0.75rem;
+  border: 1px solid var(--field-border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+/* A wish: its text (and what is known of it) on the left, its Remove on the right. */
+.bogo-wish-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.5rem 1rem;
+}
+
+.bogo-wish-main {
+  min-width: 0;
+}
+
+.bogo-wish-row + .bogo-wish-row {
+  border-top: 1px solid var(--border);
+}
+
+.bogo-waiting {
+  margin-top: 0.75rem;
+}
+
+.bogo-waiting .bogo-list {
+  border-top: 1px solid var(--border);
+}
+
 /* The live camera: the picture, one status line, and the few buttons that go with it. */
 .camera-reader {
   display: grid;

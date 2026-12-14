@@ -4,11 +4,14 @@
 
 import { useMemo, useState } from 'react';
 import { buildBogoView, isStockBeingChecked, searchBogo, type BogoRow } from '../../domain/bogo';
+import { buildWishlistView, searchWishlist, type WishRow } from '../../domain/wishlist';
 import { ApiError } from '../api';
 import { useBogo } from '../bogo/useBogo';
+import { useWishlist } from '../bogo/useWishlist';
 import { BogoGroups } from '../components/BogoGroups';
 import { BogoUpload } from '../components/BogoUpload';
 import { BogoToBuyList } from '../components/BogoToBuyList';
+import { BogoWishlist } from '../components/BogoWishlist';
 import { formatAdDay } from '../dates';
 import { messageFor } from '../messages';
 import { usePantry } from '../usePantry';
@@ -18,11 +21,20 @@ import { usePantryOutlet } from './PantryLayout';
 const PUBLIX_WEEKLY_AD_URL =
   'https://www.publix.com/savings/weekly-ad?promotionType=1&isSneakPeek=false&langId=1';
 
+// Failures that say nothing of whether the change was made (no answer came, or the server could not
+// read its own list): the request may have gone through, so the tab asks what the server holds.
+const UNSURE_CODES: ReadonlySet<string> = new Set(['network_error', 'wishlist_unavailable']);
+// Keys the add and notice buttons wait on in `pending`; a wish's own id is the key for its Remove.
+const ADD_WISH = 'add-wish';
+const DISMISS_NOTICE = 'dismiss-wish-notice';
+
 export function BogoTab() {
   const { snapshot } = usePantry();
   const { query } = usePantryOutlet();
   const bogo = useBogo(snapshot?.today ?? null);
   const { state } = bogo;
+  const wishlist = useWishlist(state?.ad ?? null, snapshot?.today ?? null);
+  const wishState = wishlist.state;
   // The sentence for the latest change that did not go through, or null.
   const [problem, setProblem] = useState<string | null>(null);
   const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
@@ -37,6 +49,26 @@ export function BogoTab() {
     [state, ad, snapshot],
   );
   const shown = useMemo(() => (view === null ? null : searchBogo(view, query)), [view, query]);
+
+  // The wishlist is read against the ad as the tab draws it, so with an ad saved it waits for the
+  // pantry, like the groups. With no ad it needs nothing from the pantry.
+  const wishView = useMemo(
+    () =>
+      wishState === null || (ad !== null && view === null)
+        ? null
+        : buildWishlistView(
+            wishState.wishlist,
+            ad,
+            view,
+            wishState.checking,
+            snapshot?.today ?? '',
+          ),
+    [wishState, ad, view, snapshot],
+  );
+  const shownWishes = useMemo(
+    () => (wishView === null ? null : searchWishlist(wishView, query)),
+    [wishView, query],
+  );
 
   /** Runs a change for one item: its buttons wait, and a refusal becomes a sentence. */
   async function run(itemId: string, change: () => Promise<void>) {
@@ -64,6 +96,33 @@ export function BogoTab() {
     void run(row.item.id, () => bogo.remove(row.item.id));
   };
 
+  /**
+   * A change to the wishlist, run like an item's. A failure that says nothing of whether it went
+   * through is followed by a reload, so the tab shows what the server really holds.
+   */
+  const changeWishlist = (key: string, change: () => Promise<void>) =>
+    run(key, async () => {
+      try {
+        await change();
+      } catch (error) {
+        if (error instanceof ApiError && UNSURE_CODES.has(error.code)) await wishlist.reload();
+        throw error;
+      }
+    });
+  const addWish = async (text: string): Promise<boolean> => {
+    let added = false;
+    await changeWishlist(ADD_WISH, async () => {
+      await wishlist.add(text);
+      added = true;
+    });
+    return added;
+  };
+  const removeWish = (row: WishRow) => {
+    if (!window.confirm(`Remove “${row.wish.text}” from the wishlist?`)) return;
+    void changeWishlist(row.wish.id, () => wishlist.remove(row.wish.id));
+  };
+  const dismissWishNotice = () => void changeWishlist(DISMISS_NOTICE, wishlist.dismissNotice);
+
   // Replacing the ad throws away its To buy list, so the person is asked when items are still on it.
   // Counted from the ad itself: the question must not wait for the pantry to load.
   const notBought =
@@ -84,6 +143,14 @@ export function BogoTab() {
         <div className="banner" role="alert">
           <p>{messageFor(bogo.errorCode ?? '')}</p>
           <button type="button" onClick={() => void bogo.reload()}>
+            Retry
+          </button>
+        </div>
+      )}
+      {wishlist.status === 'error' && (
+        <div className="banner" role="alert">
+          <p>{messageFor(wishlist.errorCode ?? '')}</p>
+          <button type="button" onClick={() => void wishlist.reload()}>
             Retry
           </button>
         </div>
@@ -128,14 +195,35 @@ export function BogoTab() {
           )}
           {state.uploads === 'off' && <p>Uploading an ad is not available here.</p>}
 
-          {ad === null ? (
-            state.uploads === 'on' && (
-              <p>
-                No weekly ad yet. Upload this week&apos;s Publix ad as a PDF or as photos, and its
-                buy-one-get-one-free deals will be listed here.
-              </p>
-            )
-          ) : view === null || shown === null ? (
+          {ad === null && state.uploads === 'on' && (
+            <p>
+              No weekly ad yet. Upload this week&apos;s Publix ad as a PDF or as photos, and its
+              buy-one-get-one-free deals will be listed here.
+            </p>
+          )}
+
+          {wishView !== null && shownWishes !== null && wishState !== null && (
+            <BogoWishlist
+              view={shownWishes}
+              available={wishState.available}
+              checkingOff={wishState.checking === 'off'}
+              gaveUp={
+                wishState.checking === 'on' &&
+                wishView.waiting.some((row) => row.state === 'not_checked')
+              }
+              startedAgain={wishState.wishlist.startedAgainAt !== ''}
+              upcomingFrom={wishView.heading === 'upcoming' && ad !== null ? ad.validFrom : null}
+              uploadsOn={state.uploads === 'on'}
+              searching={trimmedQuery !== ''}
+              pending={pending}
+              onAdd={addWish}
+              onRemove={removeWish}
+              onDismissNotice={dismissWishNotice}
+              onToggleToBuy={toggleToBuy}
+            />
+          )}
+
+          {ad === null ? null : view === null || shown === null ? (
             // The ad is here but the pantry is not (yet): stock cannot be drawn without it.
             <p role="status">Loading the pantry…</p>
           ) : (

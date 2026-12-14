@@ -2,7 +2,14 @@
 // call Claude and have no state. The reader answers by page number alone, with made-up items, so the
 // picture is ignored. Page 2 repeats one item of page 1, to show that merging keeps an item once.
 
-import type { MatchItem, MatchProduct, PageReader, PageReading, StockMatcher } from './bogo-reader';
+import type {
+  MatchItem,
+  MatchProduct,
+  PageReader,
+  PageReading,
+  StockMatcher,
+  WishChecker,
+} from './bogo-reader';
 
 const BUY_ONE = 'Buy 1 Get 1 Free';
 
@@ -58,6 +65,33 @@ export function cannedStockMatcher(): StockMatcher {
           else if (lastWord !== '' && productName.endsWith(lastWord)) similar.push(productIndex);
         });
         if (same.length > 0 || similar.length > 0) answer.push({ item: itemIndex, same, similar });
+      });
+      return Promise.resolve(answer);
+    },
+  };
+}
+
+/**
+ * A wish matches an item when every word of the wish is a word of the item's name, in any case.
+ * Only wishes with a match are in the answer.
+ */
+export function cannedWishChecker(): WishChecker {
+  return {
+    check(wishes: readonly string[], items: readonly MatchItem[]) {
+      const words = (text: string) =>
+        lower(text)
+          .split(/\s+/)
+          .filter((word) => word !== '');
+      const itemWords = items.map((item) => new Set(words(item.name)));
+      const answer: Array<{ wish: number; items: number[] }> = [];
+      wishes.forEach((wish, wishIndex) => {
+        const wanted = words(wish);
+        if (wanted.length === 0) return;
+        const matching: number[] = [];
+        itemWords.forEach((have, itemIndex) => {
+          if (wanted.every((word) => have.has(word))) matching.push(itemIndex);
+        });
+        if (matching.length > 0) answer.push({ wish: wishIndex, items: matching });
       });
       return Promise.resolve(answer);
     },

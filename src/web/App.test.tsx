@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
+import { wishlistState } from './bogo/test-bogo';
 import { jsonResponse, snapshotFrom } from './test-snapshot';
 import { PantryProvider } from './usePantry';
 
@@ -18,6 +19,7 @@ function stubServer(
     if (String(url) === '/api/session') return Promise.resolve(jsonResponse(SESSION));
     if (String(url) === '/api/bogo')
       return Promise.resolve(jsonResponse({ uploads: 'on', ad: null }));
+    if (String(url) === '/api/wishlist') return Promise.resolve(jsonResponse(wishlistState([])));
     return Promise.resolve(jsonResponse(snapshotFrom([])));
   });
   vi.stubGlobal('fetch', fetchMock);

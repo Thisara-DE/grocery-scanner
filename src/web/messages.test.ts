@@ -46,6 +46,18 @@ const RULE_CODES = [
   'category_set_by_person',
 ];
 
+// What the wishlist routes send (src/server/wishlist-routes.ts). The sentences are the routes' own,
+// which do not end in a full stop, so they are checked one by one and not by the pattern above.
+const WISHLIST_MESSAGES: Record<string, string> = {
+  invalid_wish: 'A wishlist item needs 2 to 80 characters',
+  duplicate_wish: 'That is already on the wishlist',
+  wishlist_full: 'The wishlist is full (100 items). Remove one first',
+  unknown_wish: 'That item is not on the wishlist',
+  wishlist_unavailable: 'The wishlist could not be loaded',
+  wishlist_store_unavailable:
+    'The wishlist could not be saved. Nothing was changed; try again in a moment',
+};
+
 describe('messageFor', () => {
   it.each([...API_CODES, ...BOGO_CODES, ...RULE_CODES])('has its own sentence for %s', (code) => {
     const message = messageFor(code);
@@ -58,6 +70,17 @@ describe('messageFor', () => {
     expect(messageFor('category_set_by_person')).toBe(
       'Someone has already chosen a type for that product.',
     );
+  });
+
+  it.each(Object.entries(WISHLIST_MESSAGES))(
+    "says the routes' sentence for %s",
+    (code, sentence) => {
+      expect(messageFor(code)).toBe(sentence);
+    },
+  );
+
+  it('does not reuse the pantry sentence for a wishlist that could not be saved', () => {
+    expect(messageFor('wishlist_store_unavailable')).not.toMatch(/pantry/i);
   });
 
   it('falls back to a generic sentence for an unknown code', () => {
@@ -86,7 +109,12 @@ describe('messageFor', () => {
   });
 
   it('never says food is safe or unsafe', () => {
-    for (const code of [...API_CODES, ...BOGO_CODES, ...RULE_CODES]) {
+    for (const code of [
+      ...API_CODES,
+      ...BOGO_CODES,
+      ...RULE_CODES,
+      ...Object.keys(WISHLIST_MESSAGES),
+    ]) {
       expect(messageFor(code)).not.toMatch(/safe|spoil|expired food/i);
     }
   });

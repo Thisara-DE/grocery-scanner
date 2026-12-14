@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { mergeFound } from '../domain/bogo';
-import { cannedPageReader, cannedStockMatcher } from './bogo-canned';
+import { cannedPageReader, cannedStockMatcher, cannedWishChecker } from './bogo-canned';
 
 const JPEG = Buffer.from('not really a picture');
 const CONTEXT = { groups: [], today: '2026-12-10' };
@@ -73,5 +73,25 @@ describe('cannedStockMatcher', () => {
     const items = [{ name: 'Garden Hummus', details: '' }];
     const products = [product('Garden Hummus')];
     expect(await matcher.match(items, products)).toEqual(await matcher.match(items, products));
+  });
+});
+
+describe('cannedWishChecker', () => {
+  const items = [
+    { name: 'Garden Hummus', details: '10 oz' },
+    { name: 'Harbor Potato Chips', details: '8 oz' },
+  ];
+
+  it('matches a wish when every word of it is in the name, in any case, and leaves out a wish with no match', async () => {
+    const checker = cannedWishChecker();
+    await expect(checker.check(['hummus', 'Potato  CHIPS', 'butter'], items)).resolves.toEqual([
+      { wish: 0, items: [0] },
+      { wish: 1, items: [1] },
+    ]);
+  });
+
+  it('a wish with some of its words missing from the name does not match', async () => {
+    const checker = cannedWishChecker();
+    await expect(checker.check(['garden chips'], items)).resolves.toEqual([]);
   });
 });

@@ -27,6 +27,7 @@ describe('loadConfig defaults', () => {
       bogoReading: false,
       bogoModel: 'claude-opus-5-5',
       bogoFile: 'data/pantry.bogo.json',
+      wishlistFile: 'data/pantry.wishlist.json',
       devLoginOnNetwork: false,
       signIn: 'none',
       publicUrl: null,
@@ -75,6 +76,7 @@ describe('loadConfig defaults', () => {
       bogoReading: false,
       bogoModel: 'claude-opus-5-5',
       bogoFile: 'somewhere/else.bogo.json',
+      wishlistFile: 'somewhere/else.wishlist.json',
       devLoginOnNetwork: true,
       signIn: 'development',
       publicUrl: null,
@@ -576,6 +578,13 @@ describe('loadConfig BOGO reading', () => {
     expect(config.anthropicApiKey).toBeNull();
     expect(config.bogoReading).toBe(true);
     expect(loadConfig({ ...canned, BOGO_READING: 'off' }).bogoReading).toBe(false);
+  });
+
+  it('the wishlist file sits beside the pantry file and follows DATA_FILE', () => {
+    expect(loadConfig(valid).wishlistFile).toBe('data/pantry.wishlist.json');
+    expect(loadConfig({ ...valid, PANTRY_DATA_FILE: '/data/home.json' }).wishlistFile).toBe(
+      '/data/home.wishlist.json',
+    );
   });
 
   it('the BOGO file sits beside the pantry file', () => {

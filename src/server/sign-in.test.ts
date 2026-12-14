@@ -13,6 +13,8 @@ import { notAttemptedLookup } from './lookup';
 import { PantryService } from './service';
 import { SESSION_DAYS, sessionAuthenticator } from './session';
 import { MemoryStore } from './store';
+import { WishlistService } from './wishlist-service';
+import { MemoryWishlistStore } from './wishlist-store';
 
 const HOUSEHOLD = 'household@example.com';
 const KEY = Buffer.alloc(32, 7);
@@ -53,10 +55,17 @@ async function startGoogleApp(
   await service.init();
   const bogo = new BogoService(new MemoryBogoStore(), () => new Date(NOW));
   await bogo.init();
+  const wishlist = new WishlistService(
+    new MemoryWishlistStore(),
+    () => new Date(NOW),
+    () => 'wsh_1',
+  );
+  await wishlist.init();
   const app = await buildApp({
     service,
     lookup: notAttemptedLookup(),
     bogo: { service: bogo, readings: null },
+    wishlist: { service: wishlist, checking: 'off' },
     allowlist: options.allowlist ?? [HOUSEHOLD],
     google: {
       provider,
@@ -564,6 +573,7 @@ describe('AppDependencies', () => {
       service: null as unknown as PantryService,
       lookup: notAttemptedLookup(),
       bogo: { service: null as unknown as BogoService, readings: null },
+      wishlist: { service: null as unknown as WishlistService, checking: 'off' as const },
       allowlist: [HOUSEHOLD],
     };
     const google = { provider: fakeProvider(), sessionKey: KEY, publicUrl: PUBLIC_URL };

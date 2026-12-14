@@ -5,6 +5,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import { isLoopbackHost } from './auth';
 import { bogoFilePath } from './bogo-store';
+import { wishlistFilePath } from './wishlist-store';
 
 export interface Config {
   port: number;
@@ -40,6 +41,8 @@ export interface Config {
   bogoModel: string;
   /** The saved ad, in its own file beside the pantry file. */
   bogoFile: string;
+  /** The household wishlist, in its own file beside the pantry file. */
+  wishlistFile: string;
   /**
    * True when the development login is open to the network on purpose: DEV_USER_EMAIL is set,
    * HOST is not this computer, and ALLOW_DEV_LOGIN_ON_NETWORK=true. main.ts warns loudly.
@@ -399,6 +402,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     bogoReading,
     bogoModel: valueOf(env, 'BOGO_MODEL') ?? 'claude-opus-5-5',
     bogoFile: bogoFilePath(dataFile),
+    wishlistFile: wishlistFilePath(dataFile),
     devLoginOnNetwork,
     signIn: useGoogle ? 'google' : devUserEmail !== undefined ? 'development' : 'none',
     publicUrl: parsedPublicUrl,

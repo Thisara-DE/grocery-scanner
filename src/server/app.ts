@@ -9,6 +9,8 @@
 //   POST /api/lookup      what the pantry knows about a scanned code
 //   /api/bogo/...         the Publix BOGO tab: the saved ad, reading an upload, To buy marks
 //                         (see bogo-routes.ts)
+//   /api/wishlist/...     the household wishlist on that tab: the list, adding, removing and
+//                         dismissing the notice (see wishlist-routes.ts)
 // With Google sign-in on, auth-routes.ts adds /auth/google, /auth/google/callback and /auth/signout.
 //
 // With a `webRoot` it also serves the built web app from the same address, so the browser needs
@@ -42,6 +44,8 @@ import type { IdentityProvider } from './identity';
 import type { ProductLookup } from './lookup';
 import { OperationConflictError, type PantryService } from './service';
 import { registerSession, sessionAuthenticator } from './session';
+import type { WishlistService } from './wishlist-service';
+import { registerWishlistRoutes } from './wishlist-routes';
 
 /** Who signs in: exactly one of these. Giving both, or neither, does not compile. */
 type SignInDependencies =
@@ -67,6 +71,8 @@ export type AppDependencies = {
   lookup: ProductLookup;
   /** The weekly BOGO ad. `readings` is null when uploading an ad is off. */
   bogo: { service: BogoService; readings: BogoReadings | null };
+  /** The household wishlist. `checking` is 'on' when each new ad is checked against it. */
+  wishlist: { service: WishlistService; checking: 'on' | 'off' };
   /** Emails allowed to use the pantry. Compared lower-case and trimmed. */
   allowlist: string[];
   /** Folder with the built web app (`dist/web`). Left out, the server is API-only. */
@@ -282,6 +288,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
   );
 
   registerBogoRoutes(app, deps.bogo);
+  registerWishlistRoutes(app, deps.wishlist);
 
   if (deps.google !== undefined) {
     registerAuthRoutes(app, {
