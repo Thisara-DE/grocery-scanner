@@ -1,6 +1,10 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import type { ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Detector } from '../scan/detector';
+import type { TextLine, TextReader } from '../scan/textReader';
+import { IDLE_STOP_MS } from '../scan/useCameraReader';
+import { SLOW_MS } from '../scan/useDateReader';
 import { CameraReader } from './CameraReader';
 
 const CODE = '036000291452';
@@ -369,5 +373,124 @@ describe('CameraReader', () => {
     fireEvent.click(light);
     await run(0);
     expect(tracks[0]?.applyConstraints).toHaveBeenLastCalledWith({ advanced: [{ torch: false }] });
+  });
+});
+
+describe('CameraReader reading dates', () => {
+  /**
+   * Runs the clock in small steps. React shows a new state only when an act() call ends, and the
+   * date reader starts, and a read leads to the next one, through such states.
+   */
+  async function runInSteps(ms: number) {
+    for (let elapsed = 0; elapsed < ms; elapsed += 100) await run(100);
+  }
+
+  const TODAY = '2026-12-14';
+  const NO_DATE: TextLine[] = [{ text: 'KEEP REFRIGERATED', confidence: 90 }];
+
+  /** A text reader that always returns `lines`, and the loader that hands it out. */
+  function makeTextLoad(lines: TextLine[] = NO_DATE) {
+    const reader: TextReader = {
+      read: vi.fn(() => Promise.resolve(lines)),
+      close: vi.fn(() => Promise.resolve()),
+    };
+    return vi.fn(() => Promise.resolve(reader));
+  }
+
+  function dates(
+    overrides: Partial<NonNullable<ComponentProps<typeof CameraReader>['dates']>> = {},
+  ) {
+    return { active: true, today: TODAY, load: makeTextLoad(), onReading: vi.fn(), ...overrides };
+  }
+
+  it('asks for the printed date, and draws the aiming box, while reading dates', async () => {
+    render(<CameraReader onCode={vi.fn()} load={makeLoad()} dates={dates()} />);
+    await run(FRAME);
+    expect(screen.getByRole('status')).toHaveTextContent('Now show the printed date.');
+    expect(screen.getByTestId('aim-box')).toBeInTheDocument();
+  });
+
+  it('says the date reader is getting ready until it has loaded', async () => {
+    const load = vi.fn(() => new Promise<TextReader>(() => {}));
+    render(<CameraReader onCode={vi.fn()} load={makeLoad()} dates={dates({ load })} />);
+    await run(FRAME);
+    expect(screen.getByRole('status')).toHaveTextContent('Getting the date reader ready…');
+  });
+
+  it('suggests the light, a closer look or typing, when nothing has been read for a while', async () => {
+    render(<CameraReader onCode={vi.fn()} load={makeLoad()} dates={dates()} paused />);
+    await runInSteps(SLOW_MS + 200);
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'No date read yet. Try the light, move closer, or type it below.',
+    );
+  });
+
+  it('says the date reader cannot be used when it fails to load', async () => {
+    const load = vi.fn(() => Promise.reject(new Error('offline')));
+    render(<CameraReader onCode={vi.fn()} load={makeLoad()} dates={dates({ load })} />);
+    await run(FRAME);
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'The date reader cannot be used here. You can type the date below.',
+    );
+  });
+
+  it('shows the barcode words and no aiming box when dates are not being read', async () => {
+    render(<CameraReader onCode={vi.fn()} load={makeLoad()} dates={dates({ active: false })} />);
+    await run(FRAME);
+    expect(screen.getByRole('status')).toHaveTextContent('Ready for the next barcode.');
+    expect(screen.queryByTestId('aim-box')).not.toBeInTheDocument();
+  });
+
+  it('shows the barcode words and no aiming box when it was given no dates', async () => {
+    render(<CameraReader onCode={vi.fn()} load={makeLoad()} />);
+    await run(FRAME);
+    expect(screen.getByRole('status')).toHaveTextContent('Ready for the next barcode.');
+    expect(screen.queryByTestId('aim-box')).not.toBeInTheDocument();
+  });
+
+  it('keeps the camera words when the camera itself cannot be used', async () => {
+    getUserMedia.mockRejectedValue(new DOMException('No', 'NotAllowedError'));
+    render(<CameraReader onCode={vi.fn()} load={makeLoad()} dates={dates()} />);
+    await run(FRAME);
+    expect(screen.getByRole('status')).toHaveTextContent('The camera cannot be used here.');
+    expect(screen.queryByTestId('aim-box')).not.toBeInTheDocument();
+  });
+
+  it('reports a date once two reads agree, and nothing about barcodes', async () => {
+    const onReading = vi.fn();
+    const onCode = vi.fn();
+    const load = makeTextLoad([{ text: 'BEST BY JUN 2027', confidence: 96 }]);
+    render(
+      <CameraReader onCode={onCode} load={makeLoad()} dates={dates({ load, onReading })} paused />,
+    );
+    await runInSteps(1000);
+    // This page keeps reading after an accepted date; a real one turns `active` off.
+    expect(onReading).toHaveBeenCalled();
+    expect(onReading.mock.calls[0]?.[0].candidates).toEqual([
+      { kind: 'best_before', precision: 'month', normalizedDate: '2027-06' },
+    ]);
+    expect(onCode).not.toHaveBeenCalled();
+  });
+
+  it('stops the camera after 60 seconds with no date accepted, even while paused', async () => {
+    render(<CameraReader onCode={vi.fn()} load={makeLoad()} dates={dates()} paused />);
+    await runInSteps(IDLE_STOP_MS + 200);
+    expect(tracks[0]?.stop).toHaveBeenCalled();
+    expect(screen.getByRole('status')).toHaveTextContent('The camera stopped to save battery.');
+  });
+
+  it('draws the aiming box over the part of the picture that is read', async () => {
+    // A 720x1280 picture shown 400x300 with the picture cropped (see aimOverlay's own tests).
+    vi.spyOn(HTMLVideoElement.prototype, 'videoWidth', 'get').mockReturnValue(720);
+    vi.spyOn(HTMLVideoElement.prototype, 'videoHeight', 'get').mockReturnValue(1280);
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(400);
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(300);
+    render(<CameraReader onCode={vi.fn()} load={makeLoad()} dates={dates()} />);
+    await run(FRAME);
+    const box = screen.getByTestId('aim-box');
+    expect(parseFloat(box.style.left)).toBeCloseTo(10);
+    expect(parseFloat(box.style.width)).toBeCloseTo(80);
+    expect(parseFloat(box.style.top)).toBeCloseTo(20.4, 1);
+    expect(parseFloat(box.style.height)).toBeCloseTo(59.3, 1);
   });
 });

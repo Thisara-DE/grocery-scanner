@@ -31,6 +31,30 @@ export function aimBox(videoWidth: number, videoHeight: number): Box {
   };
 }
 
+/**
+ * Where to draw the aiming box on a picture shown with `object-fit: cover` (the camera view), as
+ * percentages of the view, so it covers the same pixels aimBox reads. `cover` scales the picture
+ * until it fills the view and crops the rest, so the box is not always 80% by 25% of the view.
+ * Where the read part reaches past the edge of the view, the box stops at the edge.
+ */
+export function aimOverlay(
+  picture: { width: number; height: number },
+  view: { width: number; height: number },
+): Box {
+  const scale = Math.max(view.width / picture.width, view.height / picture.height);
+  const read = aimBox(picture.width, picture.height);
+  // The picture is centred in the view, so its overflow is cut equally on both sides.
+  const offsetX = (view.width - picture.width * scale) / 2;
+  const offsetY = (view.height - picture.height * scale) / 2;
+  const clamp = (value: number) => Math.min(100, Math.max(0, value));
+
+  const left = clamp(((offsetX + read.left * scale) / view.width) * 100);
+  const top = clamp(((offsetY + read.top * scale) / view.height) * 100);
+  const right = clamp(((offsetX + (read.left + read.width) * scale) / view.width) * 100);
+  const bottom = clamp(((offsetY + (read.top + read.height) * scale) / view.height) * 100);
+  return { left, top, width: right - left, height: bottom - top };
+}
+
 export interface TextReader {
   /** The lines of text inside the aiming box of the current frame; empty when there are none. */
   read(video: HTMLVideoElement): Promise<TextLine[]>;

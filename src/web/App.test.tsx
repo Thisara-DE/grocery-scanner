@@ -74,6 +74,19 @@ describe('App routes', () => {
     expect(screen.getByRole('link', { name: 'Back to the pantry' })).toHaveAttribute('href', '/');
   });
 
+  it('shows the date reading trial at /date-trial, and no page links to it', async () => {
+    const { unmount } = renderAt('/date-trial');
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Date reading trial' }),
+    ).toBeInTheDocument();
+    unmount();
+
+    // The household opens it by address; a link would send everyone to a trial screen.
+    renderAt('/');
+    await screen.findByRole('heading', { level: 1, name: 'Pantry' });
+    expect(document.querySelector('a[href="/date-trial"]')).toBeNull();
+  });
+
   it('shows the stock page at /stock/:stockId', async () => {
     renderAt('/stock/stk_missing');
 
