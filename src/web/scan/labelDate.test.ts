@@ -111,6 +111,27 @@ describe('readLabelDate: stamps with no space before or after the month', () => 
   });
 });
 
+describe('readLabelDate: look-alike letters at the edge of a date', () => {
+  // The S of EXPIRES (or the B of BB) can pass for a digit; it must not make "S JUN 2027" a date
+  // that fails the whole-word check and hides the real "JUN 2027".
+  it.each<[string, Expected[]]>([
+    ['EXPIRES JUN 2027', [['expiry', 'month', '2027-06']]],
+    ['EXPIRES DEC 2027', [['expiry', 'month', '2027-12']]],
+    ['BEST BY JUN 2027', [['best_before', 'month', '2027-06']]],
+  ])('reads %j', (text, expected) => {
+    expect(read(text)).toEqual(expected.map(candidate));
+  });
+
+  // Real digits glued to a date are not rescued (see the null table): a number run into the day
+  // is not a day, and two dates run together with a dash are not read either.
+  it.each(['LOT 412 JUN 2027', '0412 JUN 2027', '06/30/27-06/30/28'])(
+    'gives null for %j',
+    (text) => {
+      expect(readLabelDate(text, TODAY)).toBeNull();
+    },
+  );
+});
+
 describe('readLabelDate: dates stay on their own line', () => {
   it.each<[string, Expected[]]>([
     // A number at the end of one line is not the day of a month on the next.

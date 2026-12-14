@@ -263,6 +263,22 @@ function joinsMoreDigits(upper: string, start: number, end: number): boolean {
   return after || before;
 }
 
+/**
+ * True when every side of the match that touches a letter or digit does so with a look-alike
+ * letter ("S JUN 2027" in "EXPIRES JUN 2027": that S is the end of a word, not the day 5). Such a
+ * match is a misreading, not a date cut short, so it must not hide the real date inside it.
+ */
+function touchesWordWithLookAlike(upper: string, start: number, end: number): boolean {
+  const word = /[A-Z0-9]/;
+  const lookAlikeLetter = /[OILSB]/;
+  const startTouches = word.test(upper[start - 1] ?? '');
+  const endTouches = word.test(upper[end] ?? '');
+  return (
+    (!startTouches || lookAlikeLetter.test(upper[start] ?? '')) &&
+    (!endTouches || lookAlikeLetter.test(upper[end - 1] ?? ''))
+  );
+}
+
 interface Found {
   start: number;
   end: number;
@@ -275,7 +291,8 @@ interface Found {
  * "JUN 27") the longest match wins, and its span is used up. This is decided before the calendar
  * check, so "02/30/27" is not rescued as "02/30" (a day) by dropping the year. A match that does
  * not stand alone ("27 JUN 2028X") uses up its span too, so a shorter date inside it ("27 JUN") is
- * not rescued either.
+ * not rescued either. The exception is a match whose only fault is a look-alike letter at its
+ * edge (see `touchesWordWithLookAlike`).
  */
 function findDates(upper: string, today: Today): Found[] {
   const all: Found[] = [];
@@ -283,8 +300,11 @@ function findDates(upper: string, today: Today): Found[] {
     for (const match of upper.matchAll(regex)) {
       const start = match.index;
       const end = start + match[0].length;
-      if (!isStandalone(upper, start, end) || joinsMoreDigits(upper, start, end)) {
-        all.push({ start, end, guesses: [] });
+      const joined = joinsMoreDigits(upper, start, end);
+      if (joined || !isStandalone(upper, start, end)) {
+        if (joined || !touchesWordWithLookAlike(upper, start, end)) {
+          all.push({ start, end, guesses: [] });
+        }
         continue;
       }
       const groups: [string, string, string] = [match[1] ?? '', match[2] ?? '', match[3] ?? ''];
