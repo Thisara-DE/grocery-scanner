@@ -6,6 +6,7 @@ import { DemoBanner } from './components/DemoBanner';
 import { AddPage } from './pages/AddPage';
 import { BogoTab } from './pages/BogoTab';
 import { CurrentStockTab } from './pages/CurrentStockTab';
+import { DateTrialPage } from './pages/DateTrialPage';
 import { NotBuiltTab } from './pages/NotBuiltTab';
 import { PantryLayout } from './pages/PantryLayout';
 import { SignInPage } from './pages/SignInPage';
@@ -41,6 +42,8 @@ export function App() {
           </Route>
           <Route path="/add" element={<AddPage />} />
           <Route path="/use" element={<UseUpPage />} />
+          {/* A trial of the date reader for the household to open by address; no link leads here. */}
+          <Route path="/date-trial" element={<DateTrialPage />} />
           <Route path="/stock/:stockId" element={<StockPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Routes>

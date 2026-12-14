@@ -1352,9 +1352,24 @@ fieldset > .choice:has(input:checked) {
   background: #000;
 }
 
-/* `display: block` above would otherwise win over the hidden attribute. */
-.camera-video[hidden] {
-  display: none;
+/* Holds the picture and, while a date is read, the aiming box over it. The frame is the part that
+   hides when there is no picture. */
+.camera-frame {
+  position: relative;
+}
+
+/* The part of the picture the date reader reads. Its place and size are set in the page (see
+   CameraReader), because they follow the picture's crop. Two rings, light and dark, so it shows on
+   a bright or a dark picture; it never takes a touch. */
+.camera-aim {
+  position: absolute;
+  box-sizing: border-box;
+  border: 2px solid #fff;
+  border-radius: var(--radius);
+  box-shadow:
+    0 0 0 2px rgb(0 0 0 / 0.55),
+    inset 0 0 0 2px rgb(0 0 0 / 0.55);
+  pointer-events: none;
 }
 
 .camera-status {
@@ -1450,4 +1465,68 @@ fieldset > .choice:has(input:checked) {
 
 .use-earlier h2 {
   margin: 1.25rem 0 0.75rem;
+}
+
+/* The hidden date reading trial screen (/date-trial): the accepted reading, then every read. */
+.trial-note {
+  margin: 0 0 0.75rem;
+  color: var(--muted);
+}
+
+.trial-accepted {
+  margin: 1rem 0;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--accent-soft);
+  box-shadow: var(--shadow);
+}
+
+.trial-accepted-date {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+
+.trial-accepted-text {
+  margin: 0.25rem 0 0.75rem;
+  color: var(--muted);
+  /* Text off a package can be one long unbroken word. */
+  overflow-wrap: anywhere;
+}
+
+.trial-reads {
+  margin: 1rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.trial-read {
+  padding: 0.5rem 0;
+  border-top: 1px solid var(--border);
+}
+
+.trial-line,
+.trial-outcome {
+  margin: 0;
+}
+
+.trial-line {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 0.75rem;
+}
+
+.trial-text {
+  overflow-wrap: anywhere;
+}
+
+.trial-confidence {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.trial-outcome {
+  font-weight: 600;
 }
