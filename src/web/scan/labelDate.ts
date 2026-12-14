@@ -76,26 +76,30 @@ function kindBefore(marks: KindMark[], position: number): DateKind {
 
 // --- Date patterns ---------------------------------------------------------------------------
 
-const MONTH_NAMES = [
-  'JAN',
-  'FEB',
-  'MAR',
-  'APR',
-  'MAY',
-  'JUN',
-  'JUL',
-  'AUG',
-  'SEP',
-  'OCT',
-  'NOV',
-  'DEC',
+// The spellings of each month, January first: the full name, the three-letter form, and SEPT.
+const MONTH_SPELLINGS = [
+  ['JANUARY', 'JAN'],
+  ['FEBRUARY', 'FEB'],
+  ['MARCH', 'MAR'],
+  ['APRIL', 'APR'],
+  ['MAY'],
+  ['JUNE', 'JUN'],
+  ['JULY', 'JUL'],
+  ['AUGUST', 'AUG'],
+  ['SEPTEMBER', 'SEPT', 'SEP'],
+  ['OCTOBER', 'OCT'],
+  ['NOVEMBER', 'NOV'],
+  ['DECEMBER', 'DEC'],
 ];
 
 // A digit, or a letter a camera often reads in its place. Only the digit parts of a date are
 // allowed these, so words such as BEST or LOT are never turned into numbers.
 const DIGIT = '[0-9OILSB]';
 const SEPARATOR = '[/.-]';
-const MONTH_NAME = `(${MONTH_NAMES.join('|')})`;
+// Longest first: the pattern would otherwise take JUN out of JUNE and then fail the whole-word check.
+const MONTH_NAME = `(${MONTH_SPELLINGS.flat()
+  .sort((a, b) => b.length - a.length)
+  .join('|')})`;
 const LOOK_ALIKES: Record<string, string> = { O: '0', I: '1', L: '1', S: '5', B: '8' };
 
 /** One reading of a date; it may not be a real one yet, so check it with `isRealDate`. */
@@ -119,7 +123,7 @@ function numberOf(part: string): number | null {
 }
 
 function monthNumberOf(name: string): number {
-  return MONTH_NAMES.indexOf(name) + 1;
+  return MONTH_SPELLINGS.findIndex((spellings) => spellings.includes(name)) + 1;
 }
 
 /** A year as printed: two digits mean 20xx. */
@@ -197,8 +201,8 @@ const PATTERNS: DatePattern[] = [
     `(${DIGIT}{1,2})${SEPARATOR}(${DIGIT}{1,2})${SEPARATOR}(${DIGIT}{4}|${DIGIT}{2})`,
     ([month, day, year]) => dayFrom(yearOf(year), numberOf(month), numberOf(day)),
   ),
-  // JUN 27 2027
-  pattern(`${MONTH_NAME} (${DIGIT}{1,2}) (${DIGIT}{4})`, ([name, day, year]) =>
+  // JUN 27 2027, or JUN 27, 2027 as it is written in the US
+  pattern(`${MONTH_NAME} (${DIGIT}{1,2})(?:, ?| )(${DIGIT}{4})`, ([name, day, year]) =>
     dayFrom(yearOf(year), monthNumberOf(name), numberOf(day)),
   ),
   // 27 JUN 2027
@@ -222,8 +226,8 @@ const PATTERNS: DatePattern[] = [
     const dayNumber = numberOf(day);
     return dayNumber === null ? [] : [dayWithoutYear(monthNumberOf(name), dayNumber, today)];
   }),
-  // 06/27: June 2027 or the 27th of June
-  pattern(`(${DIGIT}{1,2})${SEPARATOR}(${DIGIT}{1,2})`, ([month, second], today) => {
+  // 06/27: June 2027 or the 27th of June. Slash and two digits only: 12.5 OZ is a weight, not a date.
+  pattern(`(${DIGIT}{2})/(${DIGIT}{2})`, ([month, second], today) => {
     const monthNumber = numberOf(month);
     return monthNumber === null ? [] : monthAndDay(monthNumber, second, today);
   }),
@@ -254,7 +258,9 @@ function findDates(upper: string, today: Today): Found[] {
       const end = start + match[0].length;
       if (!isStandalone(upper, start, end)) continue;
       const groups: [string, string, string] = [match[1] ?? '', match[2] ?? '', match[3] ?? ''];
-      all.push({ start, end, guesses: read(groups, today) });
+      const guesses = read(groups, today);
+      // A match with no reading ("BB JUN": BB is not a number) must not use up the text of a real one.
+      if (guesses.length > 0) all.push({ start, end, guesses });
     }
   }
 

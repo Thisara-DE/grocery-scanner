@@ -69,6 +69,35 @@ describe('readLabelDate: the dates a label can mean', () => {
   });
 });
 
+describe('readLabelDate: cases found in review', () => {
+  it.each<[string, Expected[]]>([
+    // BB is a kind word, not a number, even though B can stand for 8 inside a date.
+    ['BB JUN 2027', [['best_before', 'month', '2027-06']]],
+    [
+      'BB JUN 27',
+      [
+        ['best_before', 'month', '2027-06'],
+        ['best_before', 'day', '2027-06-27'],
+      ],
+    ],
+    // Full month names, and the common SEPT.
+    ['BEST BY JUNE 2027', [['best_before', 'month', '2027-06']]],
+    ['SEPT 2027', [['best_before', 'month', '2027-09']]],
+    ['27 SEPTEMBER 2027', [['best_before', 'day', '2027-09-27']]],
+    // Decimals on a label are not dates; a real date next to them still is.
+    ['NET WT 1.25 LB BEST BY JUN 2027', [['best_before', 'month', '2027-06']]],
+    ['12.5 OZ 3.15 6.2 1.7 BEST BY JUN 2027', [['best_before', 'month', '2027-06']]],
+    // The usual US way to write a date has a comma before the year.
+    ['BEST BY JUN 27, 2027', [['best_before', 'day', '2027-06-27']]],
+    ['JUN 27,2027', [['best_before', 'day', '2027-06-27']]],
+    // A look-alike letter in the year, and a kind word before a year-first date.
+    ['2O27-06-30', [['best_before', 'day', '2027-06-30']]],
+    ['EXP 2027-06-30', [['expiry', 'day', '2027-06-30']]],
+  ])('reads %j', (text, expected) => {
+    expect(read(text)).toEqual(expected.map(candidate));
+  });
+});
+
 describe('readLabelDate: the kind word before a date', () => {
   it.each<[string, DateKind]>([
     ['BEST BEFORE', 'best_before'],
@@ -109,6 +138,9 @@ describe('readLabelDate: text with no acceptable date', () => {
     ['a Julian code', '27165'],
     ['a lot code', 'L27165 0412'],
     ['a letter that is not corrected', '1UN 2027'],
+    ['a word that only starts with a month name', 'JUNK 2027'],
+    ['a word that only starts with MAY', 'MAYO'],
+    ['a weight with a decimal point', 'NET WT 12.5 OZ'],
     ['five different dates', '01/15/2027 02/15/2027 03/15/2027 04/15/2027 05/15/2027'],
   ])('gives null for %s', (_name, text) => {
     expect(readLabelDate(text, TODAY)).toBeNull();
