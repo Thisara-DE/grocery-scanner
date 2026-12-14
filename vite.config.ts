@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import react from '@vitejs/plugin-react';
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
 // The API server (Fastify) listens on PORT (3000 unless set) during development. Proxying `/api`
@@ -20,10 +21,53 @@ const cacheDir = path.join(
   `grocery-scanner-vite-${createHash('sha256').update(projectRoot).digest('hex').slice(0, 8)}`,
 );
 
+// The text reader (src/web/scan/textReader.ts) needs its worker, its WebAssembly core and its
+// language data at fixed addresses under /ocr/: it picks the core by file name (SIMD or not), so
+// Vite's hashed copies (`?url`, as the barcode library's .wasm gets) would not do. Only the LSTM
+// builds of the core are copied (the reader uses the LSTM engine), not the three non-LSTM ones.
+// Left to itself the library fetches all of them from a CDN, which the app must never do.
+// File name under /ocr/ -> where it is in node_modules.
+const OCR_FILES: Record<string, string> = {
+  'worker.min.js': 'tesseract.js/dist/worker.min.js',
+  'tesseract-core-lstm.wasm.js': 'tesseract.js-core/tesseract-core-lstm.wasm.js',
+  'tesseract-core-simd-lstm.wasm.js': 'tesseract.js-core/tesseract-core-simd-lstm.wasm.js',
+  'tesseract-core-relaxedsimd-lstm.wasm.js':
+    'tesseract.js-core/tesseract-core-relaxedsimd-lstm.wasm.js',
+  'eng.traineddata.gz': '@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz',
+};
+
+function textReaderFiles(): Plugin {
+  const read = (name: string) =>
+    readFileSync(path.join(projectRoot, 'node_modules', OCR_FILES[name]!));
+  return {
+    name: 'text-reader-files',
+    // The development server serves them straight from node_modules.
+    configureServer(server) {
+      server.middlewares.use('/ocr', (request, response, next) => {
+        const name = decodeURIComponent((request.url ?? '').split('?')[0]!.slice(1));
+        if (!Object.hasOwn(OCR_FILES, name)) return next();
+        // The worker and core are loaded with importScripts, which insists on a JavaScript type.
+        response.setHeader(
+          'content-type',
+          name.endsWith('.js') ? 'text/javascript' : 'application/octet-stream',
+        );
+        response.end(read(name));
+      });
+    },
+    // The build copies them under their own names (a missing file stops the build).
+    generateBundle() {
+      for (const name of Object.keys(OCR_FILES)) {
+        this.emitFile({ type: 'asset', fileName: `ocr/${name}`, source: read(name) });
+      }
+    },
+  };
+}
+
 export default defineConfig({
   cacheDir,
   plugins: [
     react(),
+    textReaderFiles(),
     // Makes the app installable and keeps its own files available offline.
     VitePWA({
       // A new version of the app replaces the old one on the next visit, with no prompt.
@@ -72,12 +116,18 @@ export default defineConfig({
         // The same goes for the barcode library (src/web/scan/detector.ts): its code, the tiny
         // module that holds its .wasm address, and the ~1 MB .wasm. Only a phone whose browser
         // has no barcode reader of its own ever downloads them.
+        // The text reader (src/web/scan/textReader.ts) is the same: its code, and the worker, the
+        // three ~3.9 MB cores and the ~3 MB language data that textReaderFiles copies to /ocr/.
+        // Only a screen that reads label dates ever downloads them.
         globIgnores: [
           '**/pdfReader-*.js',
           '**/pdf.worker.min-*.mjs',
           '**/ponyfill-*.js',
           '**/zxing_reader-*.js',
           '**/zxing_reader-*.wasm',
+          '**/textReader-*.js',
+          '**/tesseract-*.js',
+          '**/ocr/**',
         ],
       },
     }),
@@ -85,6 +135,14 @@ export default defineConfig({
   build: {
     outDir: 'dist/web',
     emptyOutDir: true,
+    rollupOptions: {
+      output: {
+        // The text reader library's chunk would otherwise be named "src", after its entry file,
+        // and so could not be told apart for globIgnores above.
+        manualChunks: (id) =>
+          id.includes('/node_modules/tesseract.js/') ? 'tesseract' : undefined,
+      },
+    },
   },
   server: {
     proxy: {

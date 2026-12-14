@@ -61,6 +61,8 @@ export function useCameraReader({ onCode, paused, load, forceLibrary }: CameraRe
   const pausedRef = useRef(paused);
   const statusRef = useRef<ReaderStatus>('starting');
   const trackRef = useRef<MediaStreamTrack | null>(null);
+  // Stops the running camera as the idle check does. Set by the effect below, which owns the camera.
+  const idleStopRef = useRef<(() => void) | null>(null);
   // What the acceptance rule remembers. It outlives pauses and restarts of the camera, because a
   // package still in view must not be reported again just because the camera was off for a while.
   const acceptRef = useRef<AcceptState>(START);
@@ -212,10 +214,15 @@ export function useCameraReader({ onCode, paused, load, forceLibrary }: CameraRe
       }
     };
 
+    idleStopRef.current = () => {
+      if (!closed) fail('idle_stopped');
+    };
+
     void open();
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
       closed = true;
+      idleStopRef.current = null;
       document.removeEventListener('visibilitychange', onVisibility);
       stopCamera();
     };
@@ -225,6 +232,10 @@ export function useCameraReader({ onCode, paused, load, forceLibrary }: CameraRe
     show('starting');
     setAttempt((count) => count + 1);
   }, [show]);
+
+  // For a page that reads something else off the same camera (a date) and finds it idle: the same
+  // stop as this hook's own 60-second check.
+  const idleStop = useCallback(() => idleStopRef.current?.(), []);
 
   const toggleTorch = useCallback(async () => {
     const next = !torch.on;
@@ -237,5 +248,5 @@ export function useCameraReader({ onCode, paused, load, forceLibrary }: CameraRe
     }
   }, [torch.on]);
 
-  return { videoRef, status, torch, start, toggleTorch };
+  return { videoRef, status, torch, start, idleStop, toggleTorch };
 }
