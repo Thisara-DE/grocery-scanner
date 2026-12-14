@@ -98,6 +98,32 @@ describe('readLabelDate: cases found in review', () => {
   });
 });
 
+describe('readLabelDate: stamps with no space before or after the month', () => {
+  it.each<[string, Expected[]]>([
+    ['12JUN2027', [['best_before', 'day', '2027-06-12']]],
+    ['JUN2027', [['best_before', 'month', '2027-06']]],
+    // Day, month, two-digit year with no spaces is read as that; "27 JUN 27" gives the same day.
+    ['27JUN27', [['best_before', 'day', '2027-06-27']]],
+    ['27 JUN 27', [['best_before', 'day', '2027-06-27']]],
+    ['BEST BY JUN2027', [['best_before', 'month', '2027-06']]],
+  ])('reads %j', (text, expected) => {
+    expect(read(text)).toEqual(expected.map(candidate));
+  });
+});
+
+describe('readLabelDate: dates stay on their own line', () => {
+  it.each<[string, Expected[]]>([
+    // A number at the end of one line is not the day of a month on the next.
+    ['LOT 12\nJUN 2027', [['best_before', 'month', '2027-06']]],
+    ['0412 06\nJUN 2027', [['best_before', 'month', '2027-06']]],
+    // A kind word may still be on an earlier line than its date, even split in two.
+    ['USE BY\nJUN 2027', [['use_by', 'month', '2027-06']]],
+    ['LOT 7\nUSE\nBY\n06/30/27', [['use_by', 'day', '2027-06-30']]],
+  ])('reads %j', (text, expected) => {
+    expect(read(text)).toEqual(expected.map(candidate));
+  });
+});
+
 describe('readLabelDate: the kind word before a date', () => {
   it.each<[string, DateKind]>([
     ['BEST BEFORE', 'best_before'],
@@ -109,7 +135,10 @@ describe('readLabelDate: the kind word before a date', () => {
     ['EXP', 'expiry'],
     ['EXPIRES', 'expiry'],
     ['PACKED ON', 'packed'],
+    ['PACKED', 'packed'],
     ['PKD', 'packed'],
+    ['EXPIRATION', 'expiry'],
+    ['EXPIRY', 'expiry'],
     ['MFG', 'manufactured'],
     ['MANUFACTURED', 'manufactured'],
     ['best before', 'best_before'],
@@ -117,6 +146,15 @@ describe('readLabelDate: the kind word before a date', () => {
     ['Mfg', 'manufactured'],
   ])('%s gives %s', (word, kind) => {
     expect(read(`${word} 06/30/27`)).toEqual([candidate([kind, 'day', '2027-06-30'])]);
+  });
+
+  it.each<[string, DateKind, string]>([
+    ['PACKED 06/30/26', 'packed', '2026-06-30'],
+    ['EXPIRATION 06/30/27', 'expiry', '2027-06-30'],
+    ['EXPIRY 06/30/27', 'expiry', '2027-06-30'],
+    ['EXPIRES 06/30/27', 'expiry', '2027-06-30'],
+  ])('reads %j as %s', (text, kind, date) => {
+    expect(read(text)).toEqual([candidate([kind, 'day', date])]);
   });
 
   it('uses best_before when no kind word comes before the date', () => {
@@ -141,6 +179,15 @@ describe('readLabelDate: text with no acceptable date', () => {
     ['a word that only starts with a month name', 'JUNK 2027'],
     ['a word that only starts with MAY', 'MAYO'],
     ['a weight with a decimal point', 'NET WT 12.5 OZ'],
+    // A longer date that fails the whole-word check must not be rescued by a shorter one inside it.
+    ['a date with a letter stuck on the end', 'USE BY 03/15/2028X'],
+    ['a year cut short', '06/30/202'],
+    ['a two-digit year with a letter after it', '06/30/28A'],
+    ['a month and day with a year cut to one digit', '11/30/2'],
+    ['a day, month and year with a letter after it', '27 JUN 2028X'],
+    ['a word that only starts with a month name and has a year', 'JUNK2027'],
+    ['MAYO and a number', 'MAYO 12'],
+    ['DECAF and a year', 'DECAF 2027'],
     ['five different dates', '01/15/2027 02/15/2027 03/15/2027 04/15/2027 05/15/2027'],
   ])('gives null for %s', (_name, text) => {
     expect(readLabelDate(text, TODAY)).toBeNull();

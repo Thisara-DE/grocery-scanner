@@ -30,7 +30,7 @@ const DAYS_PAST_WITHOUT_YEAR = 90;
 
 // --- Kind words ------------------------------------------------------------------------------
 
-// Longer words first, so "BEST BEFORE" is not read as a shorter word inside it.
+// Longer words first, so "BEST BEFORE" is not read as a shorter word inside it (and "EXPIRES" not as "EXP").
 const KIND_WORDS: Array<[word: string, kind: DateKind]> = [
   ['BEST IF USED BY', 'best_before'],
   ['BEST BEFORE', 'best_before'],
@@ -38,14 +38,21 @@ const KIND_WORDS: Array<[word: string, kind: DateKind]> = [
   ['BB', 'best_before'],
   ['USE BY', 'use_by'],
   ['SELL BY', 'sell_by'],
+  ['EXPIRATION', 'expiry'],
   ['EXPIRES', 'expiry'],
+  ['EXPIRY', 'expiry'],
   ['EXP', 'expiry'],
   ['PACKED ON', 'packed'],
+  ['PACKED', 'packed'],
   ['PKD', 'packed'],
   ['MANUFACTURED', 'manufactured'],
   ['MFG', 'manufactured'],
 ];
-const KIND_WORD = new RegExp(`(${KIND_WORDS.map(([word]) => word).join('|')})`, 'g');
+// A line break may fall inside a kind word ("BEST\nBY"); the words of a kind word are joined by a space or one.
+const KIND_WORD = new RegExp(
+  `(${KIND_WORDS.map(([word]) => word.replace(/ /g, '[ \\n]')).join('|')})`,
+  'g',
+);
 const DEFAULT_KIND: DateKind = 'best_before';
 
 interface KindMark {
@@ -59,7 +66,8 @@ function findKindWords(upper: string): KindMark[] {
     const start = match.index;
     const end = start + match[0].length;
     if (!isStandalone(upper, start, end)) continue;
-    const kind = KIND_WORDS.find(([word]) => word === match[0])?.[1] ?? DEFAULT_KIND;
+    const written = match[0].replace(/\n/g, ' ');
+    const kind = KIND_WORDS.find(([word]) => word === written)?.[1] ?? DEFAULT_KIND;
     marks.push({ end, kind });
   }
   return marks;
@@ -193,7 +201,7 @@ const PATTERNS: DatePattern[] = [
     ([year, month, day]) => dayFrom(yearOf(year), numberOf(month), numberOf(day)),
   ),
   // 2027 JUN 27
-  pattern(`(${DIGIT}{4}) ${MONTH_NAME} (${DIGIT}{1,2})`, ([year, name, day]) =>
+  pattern(`(${DIGIT}{4}) ?${MONTH_NAME} ?(${DIGIT}{1,2})`, ([year, name, day]) =>
     dayFrom(yearOf(year), monthNumberOf(name), numberOf(day)),
   ),
   // 06/30/27, 06-30-2027, 06.30.27: month first
@@ -202,15 +210,19 @@ const PATTERNS: DatePattern[] = [
     ([month, day, year]) => dayFrom(yearOf(year), numberOf(month), numberOf(day)),
   ),
   // JUN 27 2027, or JUN 27, 2027 as it is written in the US
-  pattern(`${MONTH_NAME} (${DIGIT}{1,2})(?:, ?| )(${DIGIT}{4})`, ([name, day, year]) =>
+  pattern(`${MONTH_NAME} ?(${DIGIT}{1,2})(?:, ?| )(${DIGIT}{4})`, ([name, day, year]) =>
     dayFrom(yearOf(year), monthNumberOf(name), numberOf(day)),
   ),
   // 27 JUN 2027
-  pattern(`(${DIGIT}{1,2}) ${MONTH_NAME} (${DIGIT}{4})`, ([day, name, year]) =>
+  pattern(`(${DIGIT}{1,2}) ?${MONTH_NAME} ?(${DIGIT}{4})`, ([day, name, year]) =>
+    dayFrom(yearOf(year), monthNumberOf(name), numberOf(day)),
+  ),
+  // 27JUN27: only with no spaces, so "27 JUN" next to a number elsewhere is not turned into a year
+  pattern(`(${DIGIT}{1,2})${MONTH_NAME}(${DIGIT}{2})`, ([day, name, year]) =>
     dayFrom(yearOf(year), monthNumberOf(name), numberOf(day)),
   ),
   // JUN 2027
-  pattern(`${MONTH_NAME} (${DIGIT}{4})`, ([name, year]) =>
+  pattern(`${MONTH_NAME} ?(${DIGIT}{4})`, ([name, year]) =>
     monthFrom(yearOf(year), monthNumberOf(name)),
   ),
   // 06/2027
@@ -218,11 +230,11 @@ const PATTERNS: DatePattern[] = [
     monthFrom(yearOf(year), numberOf(month)),
   ),
   // JUN 27: the year 2027 or the 27th
-  pattern(`${MONTH_NAME} (${DIGIT}{1,2})`, ([name, second], today) =>
+  pattern(`${MONTH_NAME} ?(${DIGIT}{1,2})`, ([name, second], today) =>
     monthAndDay(monthNumberOf(name), second, today),
   ),
   // 27 JUN
-  pattern(`(${DIGIT}{1,2}) ${MONTH_NAME}`, ([day, name], today) => {
+  pattern(`(${DIGIT}{1,2}) ?${MONTH_NAME}`, ([day, name], today) => {
     const dayNumber = numberOf(day);
     return dayNumber === null ? [] : [dayWithoutYear(monthNumberOf(name), dayNumber, today)];
   }),
@@ -239,16 +251,31 @@ function isStandalone(upper: string, start: number, end: number): boolean {
   return !word.test(upper[start - 1] ?? '') && !word.test(upper[end] ?? '');
 }
 
+/**
+ * True when a date separator joins the match to more digits ("11/30/2": the "11/30" is the front of
+ * a date cut short, not a date). Only a plain digit counts, so "06/30/27-OZ" still reads.
+ */
+function joinsMoreDigits(upper: string, start: number, end: number): boolean {
+  const separator = /[/.-]/;
+  const digit = /[0-9]/;
+  const after = separator.test(upper[end] ?? '') && digit.test(upper[end + 1] ?? '');
+  const before = separator.test(upper[start - 1] ?? '') && digit.test(upper[start - 2] ?? '');
+  return after || before;
+}
+
 interface Found {
   start: number;
   end: number;
+  /** Empty for a match that did not stand alone: it is only there to use up its text. */
   guesses: Guess[];
 }
 
 /**
  * Every date-shaped piece of text, left to right. Where patterns overlap ("JUN 27 2027" also holds
  * "JUN 27") the longest match wins, and its span is used up. This is decided before the calendar
- * check, so "02/30/27" is not rescued as "02/30" (a day) by dropping the year.
+ * check, so "02/30/27" is not rescued as "02/30" (a day) by dropping the year. A match that does
+ * not stand alone ("27 JUN 2028X") uses up its span too, so a shorter date inside it ("27 JUN") is
+ * not rescued either.
  */
 function findDates(upper: string, today: Today): Found[] {
   const all: Found[] = [];
@@ -256,7 +283,10 @@ function findDates(upper: string, today: Today): Found[] {
     for (const match of upper.matchAll(regex)) {
       const start = match.index;
       const end = start + match[0].length;
-      if (!isStandalone(upper, start, end)) continue;
+      if (!isStandalone(upper, start, end) || joinsMoreDigits(upper, start, end)) {
+        all.push({ start, end, guesses: [] });
+        continue;
+      }
       const groups: [string, string, string] = [match[1] ?? '', match[2] ?? '', match[3] ?? ''];
       const guesses = read(groups, today);
       // A match with no reading ("BB JUN": BB is not a number) must not use up the text of a real one.
@@ -271,7 +301,7 @@ function findDates(upper: string, today: Today): Found[] {
   for (const found of longestFirst) {
     if (!kept.some((other) => found.start < other.end && other.start < found.end)) kept.push(found);
   }
-  return kept.sort((a, b) => a.start - b.start);
+  return kept.filter((found) => found.guesses.length > 0).sort((a, b) => a.start - b.start);
 }
 
 // --- Calendar and range checks ---------------------------------------------------------------
@@ -315,11 +345,17 @@ function parseToday(today: string): Today {
 
 /**
  * Reads the dates in text taken from a label. `today` is 'YYYY-MM-DD'. Returns null when the text
- * holds no acceptable date, or more than four.
+ * holds no acceptable date, or more than four. A date is read within one line of the text; only a
+ * kind word ("BEST BY") may be on an earlier line than its date.
  */
 export function readLabelDate(text: string, today: string): LabelReading | null {
   const oneLine = text.replace(/\s+/g, ' ').trim();
-  const upper = oneLine.toUpperCase();
+  // Spaces inside a line are made one; the line breaks stay, so no date pattern can cross one.
+  const upper = text
+    .split(/\r\n|\r|\n/)
+    .map((line) => line.replace(/\s+/g, ' ').trim())
+    .join('\n')
+    .toUpperCase();
   const now = parseToday(today);
   const lowest = `${now.year - YEARS_BEFORE_TODAY}${today.slice(4)}`;
   const highest = `${now.year + YEARS_AFTER_TODAY}${today.slice(4)}`;
