@@ -91,6 +91,65 @@ describe('DateTrialPage', () => {
     expect(document.querySelector('img')).toBeNull();
   });
 
+  it('adds a row saying "No text" for a read that found no text', async () => {
+    lines = [];
+    renderPage();
+    await run(100);
+
+    const rows = within(screen.getByRole('list', { name: 'Reads' })).getAllByRole('listitem');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toHaveTextContent('No text');
+    expect(rows[0]).not.toHaveTextContent('×');
+  });
+
+  it('counts reads with the same text on one row, empty reads included', async () => {
+    lines = [];
+    renderPage();
+    await run(1000);
+    const reads = reader.read.mock.calls.length;
+    expect(reads).toBeGreaterThanOrEqual(3);
+
+    const rows = within(screen.getByRole('list', { name: 'Reads' })).getAllByRole('listitem');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toHaveTextContent('No text');
+    expect(rows[0]).toHaveTextContent(`×${reads}`);
+  });
+
+  it('counts repeats of the same text on one row and starts a row for a different text', async () => {
+    const A = [{ text: 'KEEP REFRIGERATED', confidence: 80 }];
+    const B = [{ text: 'NET WT 12 OZ', confidence: 80 }];
+    // Three reads of A, then B for the rest.
+    let count = 0;
+    reader.read.mockImplementation(() => Promise.resolve(++count <= 3 ? A : B));
+    renderPage();
+    await run(2000);
+    expect(count).toBeGreaterThan(4);
+
+    const rows = within(screen.getByRole('list', { name: 'Reads' })).getAllByRole('listitem');
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent('NET WT 12 OZ');
+    expect(rows[0]).toHaveTextContent(`×${count - 3}`);
+    expect(rows[1]).toHaveTextContent('KEEP REFRIGERATED');
+    expect(rows[1]).toHaveTextContent('×3');
+  });
+
+  it('adds a new row when the text only matches an older row, not the newest', async () => {
+    const A = [{ text: 'KEEP REFRIGERATED', confidence: 80 }];
+    const B = [{ text: 'NET WT 12 OZ', confidence: 80 }];
+    const sequence = [A, B, A];
+    let count = 0;
+    reader.read.mockImplementation(() => Promise.resolve(sequence[count++] ?? [...A, ...B]));
+    renderPage();
+    await run(400);
+
+    const rows = within(screen.getByRole('list', { name: 'Reads' })).getAllByRole('listitem');
+    expect(rows.length).toBeGreaterThanOrEqual(3);
+    expect(rows[2]).toHaveTextContent('KEEP REFRIGERATED');
+    expect(rows[1]).toHaveTextContent('NET WT 12 OZ');
+    expect(rows[2]).not.toHaveTextContent('×');
+    expect(rows[1]).not.toHaveTextContent('×');
+  });
+
   it('keeps the newest 20 reads, newest first', async () => {
     let count = 0;
     reader.read.mockImplementation(() =>
@@ -129,6 +188,29 @@ describe('DateTrialPage', () => {
     expect(screen.getByRole('region', { name: 'Accepted reading' })).toHaveTextContent(
       'Use by · 3 Nov 2027',
     );
+  });
+
+  it('says how long the reading took, and starts the count again on Read again', async () => {
+    // The page times reads with performance.now(); this test says what time it is.
+    let clock = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => clock);
+    lines = [{ text: 'KEEP REFRIGERATED', confidence: 90 }];
+    renderPage();
+    await run(500);
+    expect(screen.queryByText(/Accepted after/)).not.toBeInTheDocument();
+
+    clock = 3400;
+    lines = BEST_BY;
+    await run(2000);
+    const accepted = screen.getByRole('region', { name: 'Accepted reading' });
+    expect(within(accepted).getByText('Accepted after 3 s')).toBeInTheDocument();
+
+    clock = 10000;
+    fireEvent.click(within(accepted).getByRole('button', { name: 'Read again' }));
+    expect(screen.queryByText(/Accepted after/)).not.toBeInTheDocument();
+    clock = 12000;
+    await run(2000);
+    expect(screen.getByText('Accepted after 2 s')).toBeInTheDocument();
   });
 
   it('has no accepted reading before one is accepted', async () => {

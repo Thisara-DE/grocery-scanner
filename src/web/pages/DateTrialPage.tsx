@@ -18,6 +18,13 @@ interface Row {
   lines: TextLine[];
   /** What the rules made of the text, as words. */
   outcome: string;
+  /** How many reads in a row gave this same text. */
+  count: number;
+}
+
+/** The text of a read, as one string: what tells two reads apart. Empty when nothing was read. */
+function textOf(lines: TextLine[]): string {
+  return lines.map((line) => line.text).join('\n');
 }
 
 /** The phone's own today, as 'YYYY-MM-DD' (the trial needs no server, and so no pantry day). */
@@ -53,13 +60,33 @@ export function DateTrialPage({ load = loadTextReader }: Props) {
   const [today] = useState(localToday);
   const [rows, setRows] = useState<Row[]>([]);
   const [accepted, setAccepted] = useState<LabelReading | null>(null);
+  // Whole seconds from when reading started to the accepted reading; null until one is accepted.
+  const [acceptedAfter, setAcceptedAfter] = useState<number | null>(null);
   const nextId = useRef(0);
+  // When reading (re)started, on the monotonic clock: unlike the date, it never jumps.
+  const [startedAt, setStartedAt] = useState(() => performance.now());
 
   const addRow = (lines: TextLine[], reading: LabelReading | null) => {
-    // A read that found no text at all says nothing, and would push the useful ones off the list.
-    if (lines.length === 0) return;
-    const row: Row = { id: nextId.current++, lines, outcome: describeReading(reading) };
-    setRows((current) => [row, ...current].slice(0, MAX_ROWS));
+    // Reading goes on while the camera looks at the same thing, so a repeat only counts on the
+    // newest row; otherwise the same text would push every other read off the list.
+    setRows((current) => {
+      const [newest, ...older] = current;
+      if (newest !== undefined && textOf(newest.lines) === textOf(lines)) {
+        return [{ ...newest, count: newest.count + 1 }, ...older];
+      }
+      const row: Row = { id: nextId.current++, lines, outcome: describeReading(reading), count: 1 };
+      return [row, ...current].slice(0, MAX_ROWS);
+    });
+  };
+
+  const accept = (reading: LabelReading) => {
+    setAcceptedAfter(Math.round((performance.now() - startedAt) / 1000));
+    setAccepted(reading);
+  };
+
+  const readAgain = () => {
+    setStartedAt(performance.now());
+    setAccepted(null);
   };
 
   return (
@@ -73,15 +100,16 @@ export function DateTrialPage({ load = loadTextReader }: Props) {
         onCode={() => {}}
         paused
         load={noBarcodes}
-        dates={{ active: accepted === null, today, load, onReading: setAccepted, onLines: addRow }}
+        dates={{ active: accepted === null, today, load, onReading: accept, onLines: addRow }}
       />
 
       {accepted !== null && (
         <section className="trial-accepted" aria-label="Accepted reading" aria-live="polite">
           <p className="trial-accepted-date">{describeReading(accepted)}</p>
+          <p className="trial-accepted-text">Accepted after {acceptedAfter} s</p>
           {/* The text is data from a package: shown as text only. */}
           <p className="trial-accepted-text">{accepted.text}</p>
-          <button type="button" onClick={() => setAccepted(null)}>
+          <button type="button" onClick={readAgain}>
             Read again
           </button>
         </section>
@@ -90,13 +118,17 @@ export function DateTrialPage({ load = loadTextReader }: Props) {
       <ul className="trial-reads" aria-label="Reads">
         {rows.map((row) => (
           <li key={row.id} className="trial-read">
+            {row.lines.length === 0 && <p className="trial-text">No text</p>}
             {row.lines.map((line, index) => (
               <p key={index} className="trial-line">
                 <span className="trial-text">{line.text}</span>
                 <span className="trial-confidence">Confidence {Math.round(line.confidence)}</span>
               </p>
             ))}
-            <p className="trial-outcome">{row.outcome}</p>
+            <p className="trial-outcome">
+              {row.outcome}
+              {row.count >= 2 && <span className="trial-confidence"> ×{row.count}</span>}
+            </p>
           </li>
         ))}
       </ul>
